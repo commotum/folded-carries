@@ -15,6 +15,7 @@ from .engine import (
     QuadraticPower,
     ShortBlockGraph,
     close_carries,
+    dobbertin_exceptional_betas,
     folded_digits,
     physical_mask,
 )
@@ -53,12 +54,16 @@ from .samplers import (
 )
 from .separation import (
     approx_gaussian_rank_lower_bound,
+    circulant_grid_minor_rank,
     exact_phase_stabilizer_fidelity,
     power_polar_rank,
     single_center_extent_exact,
+    teich8_eta_bound,
     two_center_extent_exact,
     unary_stabilizer_extent_bound,
+    unified_eta_bounds,
     welch_kasami_triple_separation,
+    x7_eta_bound,
 )
 
 __all__ = [
@@ -88,9 +93,11 @@ __all__ = [
     "TeichFourier",
     "ZERO",
     "approx_gaussian_rank_lower_bound",
+    "circulant_grid_minor_rank",
     "close_carries",
     "code_island",
     "direct_power_walsh",
+    "dobbertin_exceptional_betas",
     "elliptic_trace",
     "exact_phase_stabilizer_fidelity",
     "folded_digits",
@@ -109,8 +116,11 @@ __all__ = [
     "recover_permuted_two_center",
     "ring_island",
     "single_center_extent_exact",
+    "teich8_eta_bound",
     "teich_island",
     "two_center_extent_exact",
     "unary_stabilizer_extent_bound",
+    "unified_eta_bounds",
     "welch_kasami_triple_separation",
+    "x7_eta_bound",
 ]

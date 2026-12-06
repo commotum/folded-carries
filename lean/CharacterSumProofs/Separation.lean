@@ -4,3 +4,4 @@ import CharacterSumProofs.Separation.UnaryExtent
 import CharacterSumProofs.Separation.GaussianRank
 import CharacterSumProofs.Separation.ParityControls
 import CharacterSumProofs.Separation.FoldedAndPerturb
+import CharacterSumProofs.Separation.RigidityAndUnification

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Extended Welch polynomial-regime benchmark (n = 5..41).
+"""Extended Welch polynomial-regime benchmark (n = 5..61).
 
-Measures exact folded-carry setup, single-query, and complete exact Born sampling
-times against the streaming zero-RAM C++17 -O3 direct summation oracle (verified
-bit-for-bit through n = 31, i.e., 2.15 x 10^9 field elements) and continues into
-the post-enumeration polynomial regime (n = 33..41, up to 2.20 x 10^12 field
-elements and Artin-Schreier curve genus 524,289) with exact Welch spectrum and
-multiplicative-covariance consistency checks.
+Measures exact folded-carry setup, 2-term mod-4 exact signed query, and 1-bit zero-slack
+(J = h + 1) exact Born sampling times against the streaming zero-RAM C++17 -O3 direct
+summation oracle (verified bit-for-bit through n = 31, i.e., 2.15 x 10^9 field elements)
+and continues into the post-enumeration polynomial regime through n = 61 (2.31 x 10^18
+field elements and Artin-Schreier curve genus 536,870,913) with exact Welch AB spectrum
+and multiplicative-covariance consistency checks.
 """
 
 import argparse
@@ -41,23 +41,28 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
     genus = (d - 1) // 2
     ab_mag = 1 << ((n + 1) // 2)
 
-    # Measure setup (median of 3 for n <= 29, 1 for large n to keep runtime crisp)
-    setup_runs = 3 if n <= 29 else 1
+    # Measure signed (J = h + 2, 2-term mod-4) setup
+    setup_runs = 3 if n <= 35 else 1
     setup_times = []
     model = None
     for _ in range(setup_runs):
         t0 = time.perf_counter()
-        model = fc.FoldedPower(mod, a, "Welch")
+        model = fc.FoldedPower(mod, a, "Welch", welch_mod4=True)
         setup_times.append((time.perf_counter() - t0) * 1e3)
     setup_ms = median(setup_times)
+
+    # Measure zero-slack (J = h + 1, 1-bit support) setup
+    t0 = time.perf_counter()
+    sup_eng = model.support_engine()
+    sup_setup_ms = (time.perf_counter() - t0) * 1e3
 
     # Fixed physical test labels (deterministic, non-zero + zero)
     y_target = 5
     rng_lbl = random.Random(seed_base + 17 * n + a)
     warm_labels = [rng_lbl.getrandbits(n) for _ in range(3)]
 
-    # Cold / targeted query
-    query_runs = 3 if n <= 33 else 1
+    # Cold / targeted exact signed query
+    query_runs = 3 if n <= 41 else 1
     q_times = []
     w_target = None
     for _ in range(query_runs):
@@ -67,6 +72,12 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
     query_ms = median(q_times)
     assert w_target in (0, ab_mag, -ab_mag), f"Welch n={n} value outside AB spectrum: {w_target}"
 
+    # Zero-slack 1-bit support query timing & consistency check
+    t0 = time.perf_counter()
+    nz_target = model.support_nonzero(y_target)
+    sup_query_ms = (time.perf_counter() - t0) * 1e3
+    assert nz_target == (w_target != 0)
+
     # Warm query median across 3 uniform physical labels
     warm_times = []
     for y in warm_labels:
@@ -74,12 +85,14 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
         wy = model.walsh(y)
         warm_times.append((time.perf_counter() - t0) * 1e3)
         assert wy in (0, ab_mag, -ab_mag)
+        assert model.support_nonzero(y) == (wy != 0)
     warm_ms = median(warm_times)
 
     # Permutation check: W_n(a, 0) = 0
     assert model.walsh(0) == 0
+    assert not model.support_nonzero(0)
 
-    # Complete exact Born samples (fixed seeds)
+    # Complete exact Born samples using zero-slack 1-bit J = h + 1 sampler (fixed seeds)
     sample_times = []
     proposals_list = []
     sampled_words = []
@@ -92,9 +105,7 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
             while True:
                 props += 1
                 y = rng_s.getrandbits(n)
-                w = model.walsh(y)
-                if w:
-                    assert abs(w) == ab_mag
+                if model.support_nonzero(y):
                     return y
 
         t0 = time.perf_counter()
@@ -102,10 +113,12 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
         sample_times.append((time.perf_counter() - t0) * 1e3)
         proposals_list.append(props)
         sampled_words.append(word)
+    # Cross-check sampled word with full exact signed evaluator
+    assert abs(model.walsh(sampled_words[0])) == ab_mag
 
     # Independent verification:
     # - For n <= direct_max_n: exact streaming C++17 -O3 brute-force match on y_target
-    # - For n > direct_max_n: exact multiplicative covariance W(a c^d, dual^{-1}(c beta)) = W(a, y)
+    # - For n > direct_max_n: exact multiplicative covariance W(a c^d, c beta) = W(a, beta)
     direct_ms = None
     verification_mode = None
     if n <= direct_max_n:
@@ -120,25 +133,25 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
         direct_ms = median(d_times)
         verification_mode = "exact_direct_cpp_o3"
     else:
-        # Multiplicative covariance with independent nontrivial factor c
         c = ((1 << (n - 3)) | 0x13579) & ((1 << n) - 1)
         if c == 0:
             c = 3
         cd = model.field.pow(c, d)
         a_cov = model.field.mul(a, cd)
-        # Re-use the same query-independent graph! Only evaluate character at (a_cov, c*beta).
-        dual_inv = inverse(model.dual)
         for y_check in (y_target, sampled_words[0]):
             beta = matvec(model.dual, y_check)
             beta_cov = model.field.mul(beta, c)
             w_orig = model.walsh(y_check)
-            w_cov = 1 + model.engine.character([a_cov, beta_cov]).c[0]
+            w_cov = model.walsh_pair(a_cov, beta_cov)
             assert w_orig == w_cov, f"Covariance mismatch at n={n}: {w_orig} != {w_cov}"
         verification_mode = "ab_spectrum_plus_covariance"
 
     sep = fc.welch_kasami_triple_separation(n, delta=0.5) if n >= 7 else None
     if sep is not None:
-        sep = {k: (str(v) if k == "approx_gaussian_rank_exact" else v) for k, v in sep.items()}
+        sep = {
+            k: (str(v) if k in ("approx_gaussian_rank_exact", "eta") else v)
+            for k, v in sep.items()
+        }
     row = {
         "n": n,
         "a": a,
@@ -151,10 +164,17 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
         "starts": model.engine.stats["starts"],
         "live_states": model.engine.stats["live_states"],
         "live_edges": model.engine.stats["live_edges"],
+        "support_J": sup_eng.J,
+        "support_guard_bits_L": sup_eng.ring.p,
+        "support_starts": sup_eng.stats["starts"],
+        "support_live_states": sup_eng.stats["live_states"],
+        "support_live_edges": sup_eng.stats["live_edges"],
         "setup_ms": round(setup_ms, 3),
         "query_ms": round(query_ms, 3),
         "setup_plus_query_ms": round(setup_ms + query_ms, 3),
         "warm_ms": round(warm_ms, 3),
+        "support_setup_ms": round(sup_setup_ms, 3),
+        "support_query_ms": round(sup_query_ms, 3),
         "sample_p50_ms": round(median(sample_times), 3),
         "sample_p90_ms": round(p90(sample_times), 3),
         "mean_proposals": round(sum(proposals_list) / len(proposals_list), 2),
@@ -168,7 +188,7 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
 
 def main():
     parser = argparse.ArgumentParser(description="Run extended Welch polynomial-regime benchmark.")
-    parser.add_argument("--max-n", type=int, default=41, help="Maximum odd degree n (default: 41).")
+    parser.add_argument("--max-n", type=int, default=61, help="Maximum odd degree n (default: 61).")
     parser.add_argument("--direct-max-n", type=int, default=31, help="Max n for direct C++ oracle (default: 31).")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "welch_scaling.json")
     args = parser.parse_args()

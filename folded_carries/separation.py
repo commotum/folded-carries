@@ -120,7 +120,7 @@ def _coset_reps(basis, n):
 def power_polar_rank(n, d, a=1, modulus=None):
     """Exact minimum binary rank of the polarized cubic Tr(a((x+u)^d + x^d + u^d)) over u != 0.
 
-    For Welch (d = 2^{(n-1)/2} + 3) and Kasami (d = 2^{2k} - 2^k + 1, gcd(k,n)=1) on odd n,
+    For Welch (d = 2^{(n-1)/2} + 3) and Kasami-13 (d = 13, k = 2) on odd n,
     the third derivative yields a degree-6 sigma-polynomial in Frobenius, forcing
     minimum binary rank >= n - 5 for all nonzero directions u.
     """
@@ -221,38 +221,98 @@ def approx_gaussian_rank_lower_bound(W, p, eta, delta, D0=1):
 
 
 def welch_kasami_triple_separation(n, delta=Fraction(1, 2)):
-    """Return simultaneous certified lower bounds (extent, MPS bond dim, approx Gaussian rank)
-    for Welch (d = 2^{(n-1)/2} + 3) and odd-degree Kasami (gcd(k, n) = 1).
-
-    Uses the proved polar-rank floor r >= n - 5, the balanced-cut purity bound, and
-    the exact rational degree-p Majorana ball bound optimized over p.
+    """Return simultaneous certified lower bounds (extent, exact/approx MPS bond dim,
+    balanced-cut trace distance, and approx/border Gaussian rank) for Welch
+    (d = 2^{(n-1)/2} + 3) and Kasami-13 (d = 13, k = 2) on odd n >= 7.
     """
     if n < 7 or n % 2 == 0:
         raise ValueError("expected odd n >= 7")
     r_floor = n - 5
-    f_upper = 2.0 ** (-n) + 2.0 ** (-r_floor / 2.0)
-    extent_lower = 1.0 / f_upper
-    cut = n // 2
-    purity_upper = 2.0 ** (-cut) + 2.0 ** (-r_floor)
-    mps_bond_lower = 1.0 / purity_upper
     eta = Fraction(1, 1 << r_floor)
+    res = unified_eta_bounds(n, eta, delta=delta, eps=delta)
+    res["n"] = n
+    res["polar_rank_floor"] = r_floor
+    return res
+
+
+def unified_eta_bounds(W, eta, *, delta=Fraction(1, 2), eps=Fraction(1, 2), D0=1):
+    """Unified resource lower bounds from max_{P != I} |<psi|P|psi>|^2 <= eta.
+
+    Returns certified lower bounds on stabilizer extent, exact and eps-approximate MPS
+    bond dimension on balanced cuts, balanced-cut trace-norm distance to I/2^k, and
+    delta-approximate (and border) fermionic-Gaussian rank.
+    """
+    eta_q = eta if isinstance(eta, Fraction) else Fraction(eta)
+    delta_q = delta if isinstance(delta, Fraction) else Fraction(str(delta))
+    eps_q = eps if isinstance(eps, Fraction) else Fraction(str(eps))
+    sqrt_eta = float(eta_q) ** 0.5
+    f_upper = 2.0 ** (-W) + (1.0 - 2.0 ** (-W)) * sqrt_eta
+    extent_lower = 1.0 / f_upper
+    cut = W // 2
+    purity_upper = Fraction(1, 1 << cut) + eta_q
+    mps_exact_lower = Fraction(1, 1) / purity_upper
+    mps_approx_lower = (1 - eps_q * eps_q) ** 2 / purity_upper
+    marginal_l1_upper = (float(1 << cut) * float(eta_q)) ** 0.5
     best_p, g_rank = 1, Fraction(0)
-    for p_cand in range(1, n // 2 + 1):
-        val = approx_gaussian_rank_lower_bound(n, p_cand, eta=eta, delta=delta, D0=1)
+    for p_cand in range(1, W // 2 + 1):
+        val = approx_gaussian_rank_lower_bound(W, p_cand, eta=eta_q, delta=delta_q, D0=D0)
         if val > g_rank:
             best_p, g_rank = p_cand, val
         elif p_cand > best_p + 2 and val < g_rank:
             break
     return {
-        "n": n,
-        "polar_rank_floor": r_floor,
+        "width": W,
+        "eta": eta_q,
+        "stabilizer_fidelity_upper": f_upper,
         "stabilizer_extent_lower": extent_lower,
-        "mps_bond_lower": mps_bond_lower,
+        "mps_bond_lower": float(mps_exact_lower),
+        "mps_approx_bond_lower": float(mps_approx_lower),
+        "balanced_marginal_l1_upper": marginal_l1_upper,
         "gaussian_degree_p": best_p,
         "approx_gaussian_rank_lower": float(g_rank),
         "approx_gaussian_rank_exact": g_rank,
-        "delta": float(delta),
+        "delta": float(delta_q),
+        "eps": float(eps_q),
     }
+
+
+def teich8_eta_bound(n, d):
+    """Uniform Pauli correlation bound eta(psi) <= (4d - 2)^2 * 2^{-n} for order-8 Teichmuller.
+
+    Valid for every odd d >= 1, n >= 2 * ceil(log2(4d)), a != 0 (and b = 0 for d = 1).
+    """
+    if d < 1 or d % 2 == 0:
+        raise ValueError("expected odd exponent d >= 1")
+    return Fraction((4 * d - 2) ** 2, 1 << n)
+
+
+def x7_eta_bound(n):
+    """Uniform Pauli correlation bound eta(psi) <= 16 * 2^{-n} for Tr(a x^7) (n >= 5, a != 0)."""
+    if n < 5:
+        raise ValueError("expected n >= 5")
+    return Fraction(16, 1 << n)
+
+
+def circulant_grid_minor_rank(n, delta):
+    """Exact grid-minor width R(delta) = min_{(u,v) != (0,0), u + v*delta = 0 mod n} max(|u|, |v|).
+
+    For R >= 2, Circ(n; 1, delta) contains the R x R square grid as a subgraph,
+    so every arithmetic factor graph with digit jump delta has treewidth >= R.
+    """
+    delta %= n
+    best = n
+    best_uv = (n, 0)
+    v = 1
+    while v < best:
+        u = (-v * delta) % n
+        if u > n - u:
+            u -= n
+        m = max(abs(u), v)
+        if m < best:
+            best = m
+            best_uv = (u, v)
+        v += 1
+    return best, best_uv
 
 
 def square_code_control_upper_bound(defect_rank):

@@ -148,15 +148,25 @@ def verify_theorem_1(full=False):
                     for y in (0, 1, 5, 17, 127):
                         assert py_model.walsh(y) == expected[y]
                         checks += 1
-                # Verify AB Born sampler outputs lie strictly in support
-                if fam != "Dobbertin":
-                    gb = rng_getbits(rng)
+                # Verify Born sampler outputs lie strictly in support (including Dobbertin!)
+                gb = rng_getbits(rng)
+                for _ in range(8):
+                    s = model.sample(gb)
+                    assert expected[s] != 0
+                    if fam != "Dobbertin":
+                        assert abs(expected[s]) == (1 << ((n + 1) // 2))
+                    checks += 1
+                if fam == "Welch":
+                    # Verify zero-slack 1-bit J = h+1 Born sampler and support_nonzero match exact spectrum
+                    for y, w_ref in enumerate(expected):
+                        assert model.support_nonzero(y) == (w_ref != 0)
+                        checks += 1
                     for _ in range(8):
-                        s = model.sample(gb)
-                        assert expected[s] != 0 and abs(expected[s]) == (1 << ((n + 1) // 2))
+                        s = model.sample(gb, zero_slack=True)
+                        assert abs(expected[s]) == (1 << ((n + 1) // 2))
                         checks += 1
 
-    # 1b. Larger Niho2 (n=11) & Dobbertin (n=10) spot checks against direct C++ / dense
+    # 1b. Larger Niho2 (n=11) & Dobbertin (n=10, all 3 cosets + exact Born sampler)
     for fam, n in [("Niho2", 11), ("Dobbertin", 10)]:
         mod = irreducible_modulus(n)
         model = fc.FoldedPower(mod, 3, fam)
@@ -164,6 +174,39 @@ def verify_theorem_1(full=False):
         test_ys = range(1 << n) if full else [0, 1, 2, 3, 5, 17, 42, 123, 511, (1 << n) - 1]
         for y in test_ys:
             assert model.walsh(y) == expected[y], f"{fam} n={n} y={y}"
+            checks += 1
+    # Dobbertin n=10 cube (a=1, |E_1|=4) and non-cube (a=2, |E_2|=1) exact Born sampling
+    mod10 = irreducible_modulus(10)
+    for a_dob, expected_exc_len in [(1, 4), (2, 1)]:
+        md = fc.FoldedPower(mod10, a_dob, "Dobbertin")
+        exc_tab = md.dobbertin_exceptional_table()
+        assert len(exc_tab) == expected_exc_len
+        expected_dob = dense_power_walsh(md.field, a_dob, md.d)
+        for y_e, w_e, _ in exc_tab:
+            assert w_e == expected_dob[y_e]
+            checks += 1
+        gb = rng_getbits(rng)
+        for _ in range(16):
+            s = md.sample(gb)
+            assert expected_dob[s] != 0
+            checks += 1
+
+    # 1b'. Multiplicative rational-pullback exponent: d = (2^h+3)*(2^h+1)^{-1} mod (2^n - 1)
+    # Dense binary weight, yet c = 2^h + 1 maps (a x^d + beta x) to b=2 stencils (3,1) and (1,1)!
+    for n_pb in (7, 9):
+        h_pb = n_pb // 2
+        mod_pb = irreducible_modulus(n_pb)
+        f_pb = BinaryField(mod_pb)
+        period = (1 << n_pb) - 1
+        c_pb = (1 << h_pb) + 1
+        d_pb = ((1 << h_pb) + 3) * pow(c_pb, -1, period) % period
+        eng_pb = fc.FoldedCarryEngine(f_pb, h_pb, 1, [(3, 1), (1, 1)], order=2)
+        dual_pb = fc.samplers.trace_coordinates(f_pb)
+        expected_pb = dense_power_walsh(f_pb, 3, d_pb)
+        for y in (0, 1, 5, 17, (1 << n_pb) - 1):
+            beta = matvec(dual_pb, y)
+            w_got = 1 + eng_pb.character([3, beta]).c[0]
+            assert w_got == expected_pb[y], f"pullback n={n_pb} y={y}: {w_got} != {expected_pb[y]}"
             checks += 1
 
     # 1c. Gold & general Kasami (exhaustive small + high-width n=31, 59)
@@ -302,7 +345,18 @@ def verify_theorem_2():
         assert 0.1 < fid < 0.7, f"n=5 d={d} unexpected fidelity {fid}"
         checks += 1
 
-    # 2e. Honest parity-code controls: T^{otimes m} exact fidelity cos^{2m}(pi/8)
+    # 2e. Circulant grid-minor width R(delta), x^7 baseline, and order-8 Teichmuller uniform eta
+    assert fc.circulant_grid_minor_rank(41, 20)[0] == 2  # Welch
+    assert fc.circulant_grid_minor_rank(41, 10)[0] == 4  # Niho
+    assert fc.circulant_grid_minor_rank(50, 10)[0] == 5  # Dobbertin
+    assert fc.circulant_grid_minor_rank(101, 10)[0] == 10  # sqrt(n) jump -> grid minor 10x10
+    sep_x7 = fc.unified_eta_bounds(64, fc.x7_eta_bound(64))
+    assert sep_x7["stabilizer_extent_lower"] > 1e8 and sep_x7["mps_approx_bond_lower"] > 1e8
+    sep_t8 = fc.unified_eta_bounds(64, fc.teich8_eta_bound(64, 3))
+    assert sep_t8["stabilizer_extent_lower"] > 1e8 and sep_t8["balanced_marginal_l1_upper"] < 1e-3
+    checks += 6
+
+    # 2f. Honest parity-code controls: T^{otimes m} exact fidelity cos^{2m}(pi/8)
     for m in (1, 2, 3, 4):
         ph = [x.bit_count() & 7 for x in range(1 << m)]
         fid = fc.exact_phase_stabilizer_fidelity(ph, m)

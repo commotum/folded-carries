@@ -36,7 +36,8 @@ run_cmd do
     counts := counts.insert mod (counts.getD mod 0 + 1)
   for mod in #[`CharacterSumProofs.Separation.ExtentCore, `CharacterSumProofs.Separation.CenterExtent,
       `CharacterSumProofs.Separation.UnaryExtent, `CharacterSumProofs.Separation.GaussianRank,
-      `CharacterSumProofs.Separation.ParityControls, `CharacterSumProofs.Separation.FoldedAndPerturb] do
+      `CharacterSumProofs.Separation.ParityControls, `CharacterSumProofs.Separation.FoldedAndPerturb,
+      `CharacterSumProofs.Separation.RigidityAndUnification] do
     unless counts.contains mod do throwError "Missing Stage 2 module {mod}"
   for (mod, n) in counts.toList do logInfo m!"{mod} — {n} declarations checked"
   logInfo m!"Kernel dependencies {used.toList}"

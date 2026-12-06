@@ -110,7 +110,7 @@ class NativeGraph:
         return [ring.pack(coeff[j : j + ring.n]) for j in range(0, len(coeff), ring.n)]
 
 
-def plan_small_dimensions(h, b, delta, J, ranges, extrema, bins, recipe_sizes):
+def plan_small_dimensions(h, b, delta, J, ranges, extrema, bins, recipe_sizes, vectors):
     """Plan and pack a b<=2 folded-carry graph entirely inside the C++17 kernel."""
     lib = library()
     if lib is None:
@@ -118,15 +118,25 @@ def plan_small_dimensions(h, b, delta, J, ranges, extrema, bins, recipe_sizes):
     starts = array("i")
     for coords in product(*ranges):
         starts.extend(coords if b == 2 else (*coords, 0))
-    entries, offsets, boxes = array("i"), array("i", [0]), array("i")
+    entries, offsets = array("i"), array("i", [0])
+    layer_cache = {}
     for layer in bins:
-        for group in layer.values():
-            for k, v, p in group:
-                entries.extend((v[0], v[1] if b == 2 else 0, k, p))
+        lid = id(layer)
+        chunk = layer_cache.get(lid)
+        if chunk is None:
+            chunk = array("i")
+            for group in layer.values():
+                for k, v, p in group:
+                    chunk.extend((v[0], v[1] if b == 2 else 0, k, p))
+            layer_cache[lid] = chunk
+        entries.extend(chunk)
         offsets.append(len(entries) // 4)
-    for row in extrema:
-        boxes.extend(row[0])
-        boxes.extend(row[1] if b == 2 else (0, 0))
+    boxes = array("i", [0])
+    vec_offsets, vecs = array("i", [0]), array("i")
+    for row in vectors:
+        for v in row:
+            vecs.extend((v[0], v[1] if b == 2 else 0))
+        vec_offsets.append(len(vecs) // 2)
     plan = ct.c_void_p(
         lib.plan_graph(
             h,
@@ -138,6 +148,8 @@ def plan_small_dimensions(h, b, delta, J, ranges, extrema, bins, recipe_sizes):
             addr(offsets),
             addr(entries),
             addr(boxes),
+            addr(vec_offsets),
+            addr(vecs),
         )
     )
     counts = array("Q", [0]) * 4

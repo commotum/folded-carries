@@ -101,52 +101,380 @@ static uint64_t key(int x, int y, int k) {
            (uint64_t(uint32_t(y) & 0xffffff) << 16) | uint16_t(k);
 }
 
+struct Vec2 {
+    int x, y;
+};
+
+static inline int floor_div_pow2(int v, int sh) {
+    if (sh <= 0) return v;
+    if (sh >= 30) return v < 0 ? -1 : 0;
+    int d = 1 << sh;
+    return v >= 0 ? (v / d) : -((-v + d - 1) / d);
+}
+
+static inline int ceil_div_pow2(int v, int sh) {
+    if (sh <= 0) return v;
+    if (sh >= 30) return v > 0 ? 1 : 0;
+    int d = 1 << sh;
+    return v >= 0 ? ((v + d - 1) / d) : -((-v) / d);
+}
+
+static uint64_t key_xy(int x, int y) {
+    return (uint64_t(uint32_t(x)) << 32) | uint32_t(y);
+}
+
+// Bidirectional b<=2 folded-carry planner:
+// Stage 1 runs backward single-vector bucket Dijkstra from (tx, ty) to compute exact
+// minimum remaining degree B[i][x, y] under signed layer-i forward box bounds (overflow-free
+// for arbitrary h). Stage 2 extracts only guaranteed-live forward edges using B[i+1].
 extern "C" void* plan_graph(int h, int b, int delta, int J, int nstart, const int* starts,
-                            const int* offsets, const Support* entries, const int* boxes) {
+                            const int* offsets, const Support* entries, const int* boxes,
+                            const int* vec_offsets, const Vec2* vecs) {
+    (void)boxes;
     auto* result = new PlanResult;
-    std::vector<std::array<std::vector<Support>, 4>> bins(h);
-    std::unordered_map<uint64_t, int> last;
+    // Per-layer map (vx, vy) -> sorted vector of (k, power)
+    std::vector<std::unordered_map<uint64_t, std::vector<std::pair<int, int>>>> layer_map(h);
     for (int i = 0; i < h; i++) {
         for (int j = offsets[i]; j < offsets[i + 1]; j++) {
             auto v = entries[j];
-            bins[i][(v.x & 1) + 2 * (v.y & 1)].push_back(v);
-            if (i == h - 1) last[key(v.x, v.y, v.k)] = v.power;
+            layer_map[i][key_xy(v.x, v.y)].push_back({v.k, v.power});
+        }
+        for (auto& kv : layer_map[i]) {
+            std::sort(kv.second.begin(), kv.second.end());
         }
     }
+
+    // Per-layer single-vector extrema and prefix maxima for exact signed forward bounds:
+    // 2*c^{(i)} = c^{(0)}/2^{i-1} + sum_{s<i} e^{(s)}/2^{i-1-s}.
+    std::vector<int> vx_lo(h, 0), vx_hi(h, 0), vy_lo(h, 0), vy_hi(h, 0), vs_lo(h, 0), vs_hi(h, 0);
+    for (int i = 0; i < h; i++) {
+        for (int j = vec_offsets[i]; j < vec_offsets[i + 1]; j++) {
+            Vec2 v = vecs[j];
+            if (v.x < vx_lo[i]) vx_lo[i] = v.x;
+            if (v.x > vx_hi[i]) vx_hi[i] = v.x;
+            if (v.y < vy_lo[i]) vy_lo[i] = v.y;
+            if (v.y > vy_hi[i]) vy_hi[i] = v.y;
+            int s = v.x + v.y;
+            if (s < vs_lo[i]) vs_lo[i] = s;
+            if (s > vs_hi[i]) vs_hi[i] = s;
+        }
+    }
+    std::vector<int> Mx_lo(h + 1, 0), Mx_hi(h + 1, 0), My_lo(h + 1, 0), My_hi(h + 1, 0),
+        Ms_lo(h + 1, 0), Ms_hi(h + 1, 0);
+    for (int i = 1; i <= h; i++) {
+        Mx_lo[i] = std::min(Mx_lo[i - 1], vx_lo[i - 1]);
+        Mx_hi[i] = std::max(Mx_hi[i - 1], vx_hi[i - 1]);
+        My_lo[i] = std::min(My_lo[i - 1], vy_lo[i - 1]);
+        My_hi[i] = std::max(My_hi[i - 1], vy_hi[i - 1]);
+        Ms_lo[i] = std::min(Ms_lo[i - 1], vs_lo[i - 1]);
+        Ms_hi[i] = std::max(Ms_hi[i - 1], vs_hi[i - 1]);
+    }
+
+    // Determine global grid bounds for flat L1/L2 cache array during backward Dijkstra.
+    int s_xlo = 0, s_xhi = 0, s_ylo = 0, s_yhi = 0;
     for (int s = 0; s < nstart; s++) {
         int x0 = starts[2 * s], y0 = starts[2 * s + 1];
         int tx = (b == 1) ? x0 * (1 << delta) : y0;
         int ty = (b == 1) ? 0 : x0 * (1 << delta);
+        s_xlo = std::min({s_xlo, x0, tx});
+        s_xhi = std::max({s_xhi, x0, tx});
+        s_ylo = std::min({s_ylo, y0, ty});
+        s_yhi = std::max({s_yhi, y0, ty});
+    }
+    int max_vx_lo = Mx_lo[h], max_vx_hi = Mx_hi[h];
+    int max_vy_lo = My_lo[h], max_vy_hi = My_hi[h];
+    int gx_lo = std::min(2 * s_xlo, s_xlo) + (2 * max_vx_lo - max_vx_hi) * J - 8;
+    int gx_hi = std::max(2 * s_xhi, s_xhi) + (2 * max_vx_hi - max_vx_lo) * J + 8;
+    int gy_lo = (b == 1) ? 0 : (std::min(2 * s_ylo, s_ylo) + (2 * max_vy_lo - max_vy_hi) * J - 8);
+    int gy_hi = (b == 1) ? 0 : (std::max(2 * s_yhi, s_yhi) + (2 * max_vy_hi - max_vy_lo) * J + 8);
+    int64_t gw = int64_t(gx_hi) - gx_lo + 1;
+    int64_t gh = int64_t(gy_hi) - gy_lo + 1;
+    bool use_flat = (gw > 0 && gh > 0 && gw * gh <= 4000000);
+
+    const uint8_t INF = 255;
+    std::vector<uint8_t> Bcur, Bnxt;
+    if (use_flat) {
+        Bcur.assign(size_t(gw * gh), INF);
+        Bnxt.assign(size_t(gw * gh), INF);
+    }
+    auto flat_idx = [&](int x, int y) -> int {
+        return int((int64_t(x - gx_lo)) * gh + (y - gy_lo));
+    };
+
+    std::vector<std::vector<int>> buckets(J + 1);
+    std::vector<std::vector<std::pair<int, int>>> buckets_map(J + 1);
+    std::vector<int> active, next_active;
+    std::vector<std::vector<std::array<int, 3>>> B_layers(h + 1);
+
+    for (int s = 0; s < nstart; s++) {
+        int x0 = starts[2 * s], y0 = starts[2 * s + 1];
+        int tx = (b == 1) ? x0 * (1 << delta) : y0;
+        int ty = (b == 1) ? 0 : x0 * (1 << delta);
+
+        // Quick global layer-h forward box check
+        int fxh = floor_div_pow2(x0, h - 1), cxh = ceil_div_pow2(x0, h - 1);
+        int fyh = floor_div_pow2(y0, h - 1), cyh = ceil_div_pow2(y0, h - 1);
+        int fsh = floor_div_pow2(x0 + y0, h - 1), csh = ceil_div_pow2(x0 + y0, h - 1);
+        if (2 * tx < fxh + Mx_lo[h] * J || 2 * tx > cxh + Mx_hi[h] * J) continue;
+        if (b == 2) {
+            if (2 * ty < fyh + My_lo[h] * J || 2 * ty > cyh + My_hi[h] * J) continue;
+            if (2 * (tx + ty) < fsh + Ms_lo[h] * J || 2 * (tx + ty) > csh + Ms_hi[h] * J) continue;
+        }
+
+        // Stage 1: Backward single-vector bucket Dijkstra from (tx, ty) at layer h down to layer 0
+        for (int i = 0; i <= h; i++) B_layers[i].clear();
+        B_layers[h].push_back({tx, ty, 0});
+        bool alive = true;
+
+        if (use_flat) {
+            int t_idx = flat_idx(tx, ty);
+            Bcur[t_idx] = 0;
+            active.clear();
+            active.push_back(t_idx);
+            for (int i = h - 1; i >= 0; i--) {
+                int v_begin = vec_offsets[i], v_end = vec_offsets[i + 1];
+                int r_xlo = std::min(Mx_lo[i], 2 * vx_lo[i]);
+                int r_xhi = std::max(Mx_hi[i], 2 * vx_hi[i]);
+                int r_ylo = std::min(My_lo[i], 2 * vy_lo[i]);
+                int r_yhi = std::max(My_hi[i], 2 * vy_hi[i]);
+                int r_slo = std::min(Ms_lo[i], 2 * vs_lo[i]);
+                int r_shi = std::max(Ms_hi[i], 2 * vs_hi[i]);
+                int fx = (i > 0) ? floor_div_pow2(x0, i - 1) : 2 * x0;
+                int cx = (i > 0) ? ceil_div_pow2(x0, i - 1) : 2 * x0;
+                int fy = (i > 0) ? floor_div_pow2(y0, i - 1) : 2 * y0;
+                int cy = (i > 0) ? ceil_div_pow2(y0, i - 1) : 2 * y0;
+                int fs = (i > 0) ? floor_div_pow2(x0 + y0, i - 1) : 2 * (x0 + y0);
+                int cs = (i > 0) ? ceil_div_pow2(x0 + y0, i - 1) : 2 * (x0 + y0);
+
+                for (int d = 0; d <= J; d++) buckets[d].clear();
+                next_active.clear();
+                for (int idx : active) {
+                    int u = int(idx / gh) + gx_lo;
+                    int w = int(idx % gh) + gy_lo;
+                    uint8_t d = Bcur[idx];
+                    Bcur[idx] = INF;
+                    int gx = 2 * u, gy = 2 * w;
+                    if (gx < gx_lo || gx > gx_hi || gy < gy_lo || gy > gy_hi) continue;
+                    int rem = J - d;
+                    if (i > 0) {
+                        if (2 * gx < fx + r_xlo * rem || 2 * gx > cx + r_xhi * rem) continue;
+                        if (b == 2) {
+                            if (2 * gy < fy + r_ylo * rem || 2 * gy > cy + r_yhi * rem) continue;
+                            if (2 * (gx + gy) < fs + r_slo * rem || 2 * (gx + gy) > cs + r_shi * rem)
+                                continue;
+                        }
+                    } else {
+                        if (gx < x0 + vx_lo[0] * rem || gx > x0 + vx_hi[0] * rem) continue;
+                        if (b == 2) {
+                            if (gy < y0 + vy_lo[0] * rem || gy > y0 + vy_hi[0] * rem) continue;
+                            if (gx + gy < x0 + y0 + vs_lo[0] * rem ||
+                                gx + gy > x0 + y0 + vs_hi[0] * rem)
+                                continue;
+                        }
+                    }
+                    int gidx = flat_idx(gx, gy);
+                    if (d < Bnxt[gidx]) {
+                        if (Bnxt[gidx] == INF) next_active.push_back(gidx);
+                        Bnxt[gidx] = d;
+                        buckets[d].push_back(gidx);
+                    }
+                }
+                for (int d = 0; d < J; d++) {
+                    auto& bkt = buckets[d];
+                    for (size_t q = 0; q < bkt.size(); q++) {
+                        int gidx = bkt[q];
+                        if (Bnxt[gidx] != d) continue;
+                        int gx = int(gidx / gh) + gx_lo;
+                        int gy = int(gidx % gh) + gy_lo;
+                        uint8_t nd = d + 1;
+                        int rem = J - nd;
+                        for (int vi = v_begin; vi < v_end; vi++) {
+                            int nx = gx - vecs[vi].x;
+                            int ny = gy - vecs[vi].y;
+                            if (nx < gx_lo || nx > gx_hi || ny < gy_lo || ny > gy_hi) continue;
+                            if (i > 0) {
+                                if (2 * nx < fx + r_xlo * rem || 2 * nx > cx + r_xhi * rem)
+                                    continue;
+                                if (b == 2) {
+                                    if (2 * ny < fy + r_ylo * rem || 2 * ny > cy + r_yhi * rem)
+                                        continue;
+                                    if (2 * (nx + ny) < fs + r_slo * rem ||
+                                        2 * (nx + ny) > cs + r_shi * rem)
+                                        continue;
+                                }
+                            } else {
+                                if (nx < x0 + vx_lo[0] * rem || nx > x0 + vx_hi[0] * rem) continue;
+                                if (b == 2) {
+                                    if (ny < y0 + vy_lo[0] * rem || ny > y0 + vy_hi[0] * rem)
+                                        continue;
+                                    if (nx + ny < x0 + y0 + vs_lo[0] * rem ||
+                                        nx + ny > x0 + y0 + vs_hi[0] * rem)
+                                        continue;
+                                }
+                            }
+                            int nidx = flat_idx(nx, ny);
+                            if (nd < Bnxt[nidx]) {
+                                if (Bnxt[nidx] == INF) next_active.push_back(nidx);
+                                Bnxt[nidx] = nd;
+                                buckets[nd].push_back(nidx);
+                            }
+                        }
+                    }
+                }
+                active.clear();
+                for (int gidx : next_active) {
+                    uint8_t d = Bnxt[gidx];
+                    Bnxt[gidx] = INF;
+                    int px = int(gidx / gh) + gx_lo;
+                    int py = int(gidx % gh) + gy_lo;
+                    if (i == 0) {
+                        if (px == x0 && py == y0) {
+                            Bcur[gidx] = d;
+                            active.push_back(gidx);
+                            B_layers[0].push_back({px, py, d});
+                        }
+                        continue;
+                    }
+                    int rem = J - d;
+                    if (2 * px < fx + Mx_lo[i] * rem || 2 * px > cx + Mx_hi[i] * rem) continue;
+                    if (b == 2) {
+                        if (2 * py < fy + My_lo[i] * rem || 2 * py > cy + My_hi[i] * rem) continue;
+                        if (2 * (px + py) < fs + Ms_lo[i] * rem ||
+                            2 * (px + py) > cs + Ms_hi[i] * rem)
+                            continue;
+                    }
+                    Bcur[gidx] = d;
+                    active.push_back(gidx);
+                    B_layers[i].push_back({px, py, d});
+                }
+                if (active.empty()) {
+                    alive = false;
+                    break;
+                }
+            }
+            for (int idx : active) Bcur[idx] = INF;
+        } else {
+            // Hash-map fallback for very large coordinate boxes
+            std::unordered_map<uint64_t, uint8_t> Bcur_m, Bnxt_m;
+            Bcur_m[key_xy(tx, ty)] = 0;
+            for (int i = h - 1; i >= 0; i--) {
+                int v_begin = vec_offsets[i], v_end = vec_offsets[i + 1];
+                int r_xlo = std::min(Mx_lo[i], 2 * vx_lo[i]);
+                int r_xhi = std::max(Mx_hi[i], 2 * vx_hi[i]);
+                int r_ylo = std::min(My_lo[i], 2 * vy_lo[i]);
+                int r_yhi = std::max(My_hi[i], 2 * vy_hi[i]);
+                int r_slo = std::min(Ms_lo[i], 2 * vs_lo[i]);
+                int r_shi = std::max(Ms_hi[i], 2 * vs_hi[i]);
+                int fx = (i > 0) ? floor_div_pow2(x0, i - 1) : 2 * x0;
+                int cx = (i > 0) ? ceil_div_pow2(x0, i - 1) : 2 * x0;
+                int fy = (i > 0) ? floor_div_pow2(y0, i - 1) : 2 * y0;
+                int cy = (i > 0) ? ceil_div_pow2(y0, i - 1) : 2 * y0;
+                int fs = (i > 0) ? floor_div_pow2(x0 + y0, i - 1) : 2 * (x0 + y0);
+                int cs = (i > 0) ? ceil_div_pow2(x0 + y0, i - 1) : 2 * (x0 + y0);
+                for (int d = 0; d <= J; d++) buckets_map[d].clear();
+                Bnxt_m.clear();
+                for (auto& kv : Bcur_m) {
+                    int u = int(int32_t(kv.first >> 32)), w = int(int32_t(kv.first & 0xffffffff));
+                    uint8_t d = kv.second;
+                    int gx = 2 * u, gy = 2 * w;
+                    uint64_t gk = key_xy(gx, gy);
+                    auto it = Bnxt_m.find(gk);
+                    if (it == Bnxt_m.end() || d < it->second) {
+                        Bnxt_m[gk] = d;
+                        buckets_map[d].push_back({gx, gy});
+                    }
+                }
+                for (int d = 0; d < J; d++) {
+                    auto& bkt = buckets_map[d];
+                    for (size_t q = 0; q < bkt.size(); q++) {
+                        int gx = bkt[q].first, gy = bkt[q].second;
+                        if (Bnxt_m[key_xy(gx, gy)] != d) continue;
+                        uint8_t nd = d + 1;
+                        int rem = J - nd;
+                        for (int vi = v_begin; vi < v_end; vi++) {
+                            int nx = gx - vecs[vi].x, ny = gy - vecs[vi].y;
+                            if (i > 0) {
+                                if (2 * nx < fx + r_xlo * rem || 2 * nx > cx + r_xhi * rem)
+                                    continue;
+                                if (b == 2) {
+                                    if (2 * ny < fy + r_ylo * rem || 2 * ny > cy + r_yhi * rem)
+                                        continue;
+                                    if (2 * (nx + ny) < fs + r_slo * rem ||
+                                        2 * (nx + ny) > cs + r_shi * rem)
+                                        continue;
+                                }
+                            } else {
+                                if (nx < x0 + vx_lo[0] * rem || nx > x0 + vx_hi[0] * rem) continue;
+                                if (b == 2 && (ny < y0 + vy_lo[0] * rem || ny > y0 + vy_hi[0] * rem))
+                                    continue;
+                            }
+                            uint64_t nk = key_xy(nx, ny);
+                            auto it = Bnxt_m.find(nk);
+                            if (it == Bnxt_m.end() || nd < it->second) {
+                                Bnxt_m[nk] = nd;
+                                buckets_map[nd].push_back({nx, ny});
+                            }
+                        }
+                    }
+                }
+                Bcur_m.clear();
+                for (auto& kv : Bnxt_m) {
+                    int px = int(int32_t(kv.first >> 32)), py = int(int32_t(kv.first & 0xffffffff));
+                    uint8_t d = kv.second;
+                    if (i == 0) {
+                        if (px == x0 && py == y0) {
+                            Bcur_m[kv.first] = d;
+                            B_layers[0].push_back({px, py, d});
+                        }
+                        continue;
+                    }
+                    int rem = J - d;
+                    if (2 * px < fx + Mx_lo[i] * rem || 2 * px > cx + Mx_hi[i] * rem) continue;
+                    if (b == 2) {
+                        if (2 * py < fy + My_lo[i] * rem || 2 * py > cy + My_hi[i] * rem) continue;
+                        if (2 * (px + py) < fs + Ms_lo[i] * rem ||
+                            2 * (px + py) > cs + Ms_hi[i] * rem)
+                            continue;
+                    }
+                    Bcur_m[kv.first] = d;
+                    B_layers[i].push_back({px, py, d});
+                }
+                if (Bcur_m.empty()) {
+                    alive = false;
+                    break;
+                }
+            }
+        }
+        if (!alive) continue;
+
+        // Stage 2: Extract guaranteed-live forward edges using B_layers[i+1]
         std::vector<std::array<int, 3>> states{{x0, y0, 0}}, next;
         std::vector<std::vector<Arc>> history(h);
         for (int i = 0; i < h && !states.empty(); i++) {
             result->reached += states.size();
             std::unordered_map<uint64_t, int> ids;
-            int64_t scale = int64_t(1) << (h - 1 - i);
-            const int* box = boxes + 4 * (i + 1);
+            const auto& lmap = layer_map[i];
+            const auto& bnext = B_layers[i + 1];
             next.clear();
             for (int src = 0; src < (int)states.size(); src++) {
                 auto [x, y, used] = states[src];
-                if (i + 1 == h) {
-                    for (int k = 0; k <= J - used; k++) {
-                        auto it = last.find(key(2 * tx - x, 2 * ty - y, k));
-                        if (it != last.end())
-                            history[i].push_back({src, used + k, it->second, k, used});
+                for (const auto& tgt : bnext) {
+                    int u = tgt[0], w = tgt[1], bdist = tgt[2];
+                    int max_k = J - used - bdist;
+                    if (max_k < 0) continue;
+                    auto it = lmap.find(key_xy(2 * u - x, 2 * w - y));
+                    if (it == lmap.end()) continue;
+                    for (auto [k, power] : it->second) {
+                        if (k > max_k) break;
+                        if (i + 1 == h) {
+                            history[i].push_back({src, used + k, power, k, used});
+                        } else {
+                            auto [dit, inserted] =
+                                ids.emplace(key(u, w, used + k), (int)next.size());
+                            if (inserted) next.push_back({u, w, used + k});
+                            history[i].push_back({src, dit->second, power, k, used});
+                        }
                     }
-                    continue;
-                }
-                for (auto v : bins[i][(x & 1) + 2 * (y & 1)]) {
-                    int left = J - used - v.k;
-                    if (left < 0) break;
-                    int u = (x + v.x) / 2, w = (y + v.y) / 2;
-                    int64_t dx = int64_t(tx) * scale - u;
-                    int64_t dy = int64_t(ty) * scale - w;
-                    if (dx < int64_t(box[0]) * left || dx > int64_t(box[1]) * left ||
-                        dy < int64_t(box[2]) * left || dy > int64_t(box[3]) * left)
-                        continue;
-                    auto [it, inserted] = ids.emplace(key(u, w, used + v.k), (int)next.size());
-                    if (inserted) next.push_back({u, w, used + v.k});
-                    history[i].push_back({src, it->second, v.power, v.k, used});
                 }
             }
             result->candidates += history[i].size();

@@ -207,24 +207,30 @@ class DigitGraph:
             ranges.append(range(lo, hi + 1))
 
         self.recipes, bins, lookup = [], [], []
+        recipe_cache = {}
         for vecs in vectors:
-            levels = [{(0,) * b: 0}]
-            recipes = [()]
-            by_parity = defaultdict(list)
-            by_parity[(0,) * b].append((0, (0,) * b, 0))
-            for k in range(1, J + 1):
-                parents = defaultdict(list)
-                for u, idx in levels[-1].items():
-                    for vi, v in enumerate(vecs):
-                        w = tuple(x + y for x, y in zip(u, v))
-                        parents[w].append((idx, vi))
-                level = {}
-                for w, terms in parents.items():
-                    idx = len(recipes)
-                    recipes.append(terms)
-                    level[w] = idx
-                    by_parity[tuple(x % 2 for x in w)].append((k, w, idx))
-                levels.append(level)
+            cached = recipe_cache.get(vecs)
+            if cached is not None:
+                recipes, by_parity, levels = cached
+            else:
+                levels = [{(0,) * b: 0}]
+                recipes = [()]
+                by_parity = defaultdict(list)
+                by_parity[(0,) * b].append((0, (0,) * b, 0))
+                for k in range(1, J + 1):
+                    parents = defaultdict(list)
+                    for u, idx in levels[-1].items():
+                        for vi, v in enumerate(vecs):
+                            w = tuple(x + y for x, y in zip(u, v))
+                            parents[w].append((idx, vi))
+                    level = {}
+                    for w, terms in parents.items():
+                        idx = len(recipes)
+                        recipes.append(terms)
+                        level[w] = idx
+                        by_parity[tuple(x % 2 for x in w)].append((k, w, idx))
+                    levels.append(level)
+                recipe_cache[vecs] = (recipes, by_parity, levels)
             bins.append(by_parity)
             lookup.append(levels)
             self.recipes.append(recipes)
@@ -238,7 +244,7 @@ class DigitGraph:
             native
             and library() is not None
             and b <= 2
-            and h <= 50
+            and h <= 120
             and delta < 12
             and J < 128
             and max_coord * J < (1 << 20)
@@ -247,7 +253,7 @@ class DigitGraph:
         self.native = None
         if use_native_plan:
             packed = plan_small_dimensions(
-                h, b, delta, J, ranges, extrema, bins, [len(r) for r in self.recipes]
+                h, b, delta, J, ranges, extrema, bins, [len(r) for r in self.recipes], vectors
             )
             if packed is not None:
                 self.native, nstarts, self.live, self.reached, self.edges, self.candidates = packed
@@ -469,7 +475,19 @@ class ShortBlockGraph:
 class FoldedCarryEngine:
     """Query-independent folded 2-adic cyclic-carry engine for a signed stencil."""
 
-    def __init__(self, field, h, delta, stencils, order=2, bound=None, *, limit=None, native=True):
+    def __init__(
+        self,
+        field,
+        h,
+        delta,
+        stencils,
+        order=2,
+        bound=None,
+        *,
+        limit=None,
+        ring_bits=None,
+        native=True,
+    ):
         self.field = field
         b = len(stencils[0])
         if not (
@@ -485,7 +503,8 @@ class FoldedCarryEngine:
         self.p = (bound if bound is not None else (1 << field.degree) - 1).bit_length() + 1
         self.table = interpolation(self.p, order)
         self.J = len(self.table) - 1 if limit is None else limit
-        self.ring = FastRing(field, self.p + self.J - self.J.bit_count())
+        guard_bits = (self.p + self.J - self.J.bit_count()) if ring_bits is None else ring_bits
+        self.ring = FastRing(field, guard_bits)
         self.rows = folded_digits(stencils, h, delta)
         self.short = b >= 3 and h <= 3 and len(stencils) == 2 and order == 2
         self.graph = (
@@ -550,10 +569,132 @@ class FoldedCarryEngine:
         return Cyclo(tuple((x + mod // 2) % mod - mod // 2 for x in result))
 
 
-class FoldedPower:
-    """Exact signed Welch / Niho1 / Niho2 / Dobbertin evaluator and AB Born sampler."""
+def _gf_inv(f, a):
+    return f.pow(a, (1 << f.degree) - 2)
 
-    def __init__(self, modulus, a, family, *, native=True):
+
+def _gf_poly_trim(p):
+    while len(p) > 1 and p[-1] == 0:
+        p.pop()
+    return p
+
+
+def _gf_poly_mul(f, p, q):
+    out = [0] * (len(p) + len(q) - 1)
+    for i, a in enumerate(p):
+        if a:
+            for j, b in enumerate(q):
+                if b:
+                    out[i + j] ^= f.mul(a, b)
+    return _gf_poly_trim(out)
+
+
+def _gf_poly_mod(f, p, m):
+    r = list(p)
+    dm = len(m) - 1
+    inv_lead = _gf_inv(f, m[-1])
+    while len(r) - 1 >= dm and any(r):
+        coef = f.mul(r[-1], inv_lead)
+        shift = len(r) - 1 - dm
+        for i, c in enumerate(m):
+            if c:
+                r[shift + i] ^= f.mul(coef, c)
+        _gf_poly_trim(r)
+    return r
+
+
+def _gf_poly_gcd(f, a, b):
+    a, b = _gf_poly_trim(list(a)), _gf_poly_trim(list(b))
+    while len(b) > 1 or b[0]:
+        a, b = b, _gf_poly_mod(f, a, b)
+    inv_lead = _gf_inv(f, a[-1])
+    return [f.mul(c, inv_lead) for c in a]
+
+
+def _gf_poly_split_roots(f, poly):
+    """Deterministically find all roots in F_{2^n} of a squarefree split polynomial."""
+    poly = _gf_poly_trim(list(poly))
+    deg = len(poly) - 1
+    if deg == 0:
+        return []
+    if deg == 1:
+        return [f.mul(poly[0], _gf_inv(f, poly[1]))]
+    for k in range(f.degree):
+        alpha = 1 << k
+        cur = [0, alpha]
+        tr_p = [0]
+        for _ in range(f.degree):
+            if len(cur) > len(tr_p):
+                tr_p += [0] * (len(cur) - len(tr_p))
+            for i, c in enumerate(cur):
+                tr_p[i] ^= c
+            tr_p = _gf_poly_trim(tr_p)
+            cur = _gf_poly_mod(f, _gf_poly_mul(f, cur, cur), poly)
+        g = _gf_poly_gcd(f, poly, tr_p)
+        if 0 < len(g) - 1 < deg:
+            q = [0] * (deg - (len(g) - 1) + 1)
+            rem = list(poly)
+            dg = len(g) - 1
+            while len(rem) - 1 >= dg and any(rem):
+                coef = rem[-1]
+                sh = len(rem) - 1 - dg
+                q[sh] = coef
+                for i, c in enumerate(g):
+                    if c:
+                        rem[sh + i] ^= f.mul(coef, c)
+                _gf_poly_trim(rem)
+            return _gf_poly_split_roots(f, g) + _gf_poly_split_roots(f, q)
+    raise ArithmeticError("failed to split polynomial over F_{2^n}")
+
+
+def _egcd(a, b):
+    if b == 0:
+        return a, 1, 0
+    g, x, y = _egcd(b, a % b)
+    return g, y, x - (a // b) * y
+
+
+def dobbertin_exceptional_betas(field, a, d):
+    """Deterministically compute E_a = {0} union {beta in F_{2^n}* : beta^d = a} (|E_a| <= 4)."""
+    n = field.degree
+    N_minus_1 = (1 << n) - 1
+    g, u, _ = _egcd(d, N_minus_1)
+    u %= N_minus_1
+    r = field.pow(a, u)
+    betas = [0]
+    if g == 1:
+        if field.pow(r, d) == a:
+            betas.append(r)
+    elif g == 3:
+        if field.pow(r, N_minus_1 // 3) == 1:
+            roots = _gf_poly_split_roots(field, [r, 0, 0, 1])
+            for beta in sorted(set(roots)):
+                if beta and field.pow(beta, d) == a:
+                    betas.append(beta)
+    else:
+        raise ArithmeticError(f"unexpected Dobbertin gcd(d, 2^n - 1) = {g}")
+    return betas
+
+
+def _uniform_below(limit, getbits):
+    """Exact fair-bit uniform integer in [0, limit)."""
+    width = (limit - 1).bit_length()
+    while True:
+        v = getbits(width)
+        if v < limit:
+            return v
+
+
+class FoldedPower:
+    """Exact signed Welch / Niho1 / Niho2 / Dobbertin evaluator and exact Born sampler.
+
+    For Welch, uses the exact 2-term mod-4 sign formula (halving 2-adic guard precision to
+    L = 2 + v_2((h+2)!)) and an optional zero-slack 1-bit J = h+1 Born sampler.
+    For Dobbertin, isolates the <= 4 exceptional frequencies E_a = {0} U {beta : beta^d = a}
+    and performs exact disjoint-mixture rejection sampling in <= 5 expected proposals.
+    """
+
+    def __init__(self, modulus, a, family, *, native=True, welch_mod4=True):
         self.field = f = Field(modulus)
         self.n = n = f.degree
         old.check_word(a, n)
@@ -571,20 +712,134 @@ class FoldedPower:
             raise ValueError("field degree outside the requested exponent family")
         self.h, self.delta, self.stencil = h, delta, s
         self.d = sum(v << (j * h) for j, v in enumerate(s))
-        self.family, self.a = family, a
+        self.family, self.a, self._native = family, a, native
         self.dual = old.trace_coordinates(f)
-        ab = family != "Dobbertin"
-        bound = (1 << ((n + 1) // 2)) + 1 if ab else (1 << n) - 1
-        self.engine = FoldedCarryEngine(
-            f, h, delta, [s, (1,) + (0,) * (len(s) - 1)], 2, bound, native=native
-        )
+        self.welch_mod4 = family == "Welch" and welch_mod4
+        self._support_engine = None
+        self._dobbertin_exc = None
+
+        if self.welch_mod4:
+            # Hollmann-Xiang carry floor kills M_1 = ... = M_h = 0 identically;
+            # 2-term mod-4 formula needs only J = h + 2 and L = 2 + v_2((h+2)!).
+            J = h + 2
+            self._v1 = (h + 1) - (h + 1).bit_count()
+            self._v2 = (h + 2) - (h + 2).bit_count()
+            self._u1_inv = pow(factorial(h + 1) >> self._v1, -1, 4)
+            self._c_h2 = comb(h + 2, 2)
+            ring_bits = 2 + self._v2
+            self.engine = FoldedCarryEngine(
+                f,
+                h,
+                delta,
+                [s, (1,) + (0,) * (len(s) - 1)],
+                2,
+                bound=(1 << (h + 1)) + 1,
+                limit=J,
+                ring_bits=ring_bits,
+                native=native,
+            )
+        else:
+            if family == "Dobbertin":
+                # Kolsch (2026) Theorem 2.2 global bound: |W_n(a, beta)| <= q^2(q + 1).
+                bound = (1 << (3 * h)) + (1 << (2 * h)) + 1
+            else:
+                bound = (1 << ((n + 1) // 2)) + 1
+            self.engine = FoldedCarryEngine(
+                f, h, delta, [s, (1,) + (0,) * (len(s) - 1)], 2, bound, native=native
+            )
         self.engine.conjugates(a)
+
+    def _welch_from_moments(self, moments):
+        h = self.h
+        m1, m2 = moments[h + 1], moments[h + 2]
+        mask = self.engine.ring.mask
+        if m1 & ((1 << self._v1) - 1):
+            raise ArithmeticError("nonintegral Welch (h+1)-binomial moment")
+        r1 = ((m1 >> self._v1) * self._u1_inv) & 3
+        num2 = (m2 - self._c_h2 * m1) & mask
+        if num2 & ((1 << self._v2) - 1):
+            raise ArithmeticError("nonintegral Welch (h+2)-binomial moment")
+        r2 = (num2 >> self._v2) & 1
+        q = (r1 + 2 * r2) & 3
+        if (h + 1) & 1:
+            q = (-q) & 3
+        if q == 0:
+            return 0
+        if q == 1:
+            return 1 << (h + 1)
+        if q == 3:
+            return -(1 << (h + 1))
+        raise ArithmeticError("Welch value fell outside {0, +-2^{(n+1)/2}}")
 
     def walsh(self, y):
         """Return the exact signed Walsh integer W_n(a, y)."""
         old.check_word(y, self.n)
         beta = matvec(self.dual, y)
+        if self.welch_mod4:
+            return self._welch_from_moments(self.engine.moments([self.a, beta]))
         return 1 + self.engine.character([self.a, beta]).c[0]
+
+    def walsh_pair(self, a_override, beta):
+        """Evaluate W_n(a_override, beta) directly in field trace coordinates."""
+        if self.welch_mod4:
+            return self._welch_from_moments(self.engine.moments([a_override, beta]))
+        return 1 + self.engine.character([a_override, beta]).c[0]
+
+    def support_engine(self):
+        """Return (building lazily) the zero-slack 1-bit J = h+1 Welch support engine."""
+        if self.family != "Welch":
+            raise ValueError("zero-slack support engine is defined for Welch")
+        if self._support_engine is None:
+            h = self.h
+            v1 = (h + 1) - (h + 1).bit_count()
+            eng = FoldedCarryEngine(
+                self.field,
+                h,
+                1,
+                [self.stencil, (1, 0)],
+                2,
+                bound=(1 << (h + 1)) + 1,
+                limit=h + 1,
+                ring_bits=1 + v1,
+                native=self._native,
+            )
+            eng.conjugates(self.a)
+            self._support_engine = eng
+        return self._support_engine
+
+    def support_nonzero(self, y):
+        """Exact 1-bit test of W_n(a, y) != 0 using the zero-slack J = h+1 Welch graph."""
+        old.check_word(y, self.n)
+        beta = matvec(self.dual, y)
+        eng = self.support_engine()
+        h = self.h
+        v1 = (h + 1) - (h + 1).bit_count()
+        m1 = eng.moments([self.a, beta])[h + 1]
+        if m1 & ((1 << v1) - 1):
+            raise ArithmeticError("nonintegral zero-slack Welch moment")
+        return bool((m1 >> v1) & 1)
+
+    def _init_dobbertin_exceptional(self):
+        if self._dobbertin_exc is None:
+            betas = dobbertin_exceptional_betas(self.field, self.a, self.d)
+            exc_items = []
+            exc_set = set()
+            total_exc_sq = 0
+            for beta in betas:
+                y = physical_mask(self.field, beta)
+                w = self.walsh(y)
+                w2 = w * w
+                exc_items.append((y, w, w2))
+                exc_set.add(y)
+                total_exc_sq += w2
+            self._dobbertin_exc = (exc_items, exc_set, total_exc_sq)
+        return self._dobbertin_exc
+
+    def dobbertin_exceptional_table(self):
+        """Return the cached list of (y_phys, W_n(a, y), W^2) for E_a (|E_a| <= 4)."""
+        if self.family != "Dobbertin":
+            raise ValueError("exceptional table is defined for Dobbertin")
+        return list(self._init_dobbertin_exceptional()[0])
 
     def amplitude(self, y):
         return Fraction(self.walsh(y), 1 << self.n)
@@ -592,9 +847,37 @@ class FoldedPower:
     def probability(self, y):
         return self.amplitude(y) ** 2
 
-    def sample(self, getbits=randbits):
+    def sample(self, getbits=randbits, *, zero_slack=False):
         if self.family == "Dobbertin":
-            raise NotImplementedError("Dobbertin is amplitude-only; no proven uniform AB envelope")
+            exc_items, exc_set, m_exc = self._init_dobbertin_exceptional()
+            N = 1 << self.n
+            m_reg = 4 * N * N
+            m_tot = m_reg + m_exc
+            while True:
+                u = _uniform_below(m_tot, getbits)
+                if u < m_exc:
+                    acc = 0
+                    for y, _, w2 in exc_items:
+                        acc += w2
+                        if u < acc:
+                            return y
+                else:
+                    y = getbits(self.n)
+                    if y in exc_set:
+                        continue
+                    w = self.walsh(y)
+                    w2 = w * w
+                    if w2 > 4 * N:
+                        raise ArithmeticError(
+                            f"Dobbertin regular coefficient {w} exceeded Hasse bound 2*sqrt(N)"
+                        )
+                    if getbits(self.n + 2) < w2:
+                        return y
+        if self.family == "Welch" and zero_slack:
+            while True:
+                y = getbits(self.n)
+                if self.support_nonzero(y):
+                    return y
         while True:
             y = getbits(self.n)
             if self.walsh(y):
