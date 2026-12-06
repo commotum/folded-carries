@@ -1,0 +1,6 @@
+name = "CharacterSumProofs"
+version = "0.1.0"
+defaultTargets = ["CharacterSumProofs"]
+
+[[lean_lib]]
+name = "CharacterSumProofs"

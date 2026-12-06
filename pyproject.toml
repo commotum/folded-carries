@@ -1,7 +1,18 @@
 [project]
 name = "folded-carries"
 version = "0.1.0"
-description = "Add your description here"
+description = "Folded 2-adic cyclic-carry evaluation of exponential sums, exact classical Born sampling, blind GL(W, F_2) recovery, and Lean 4 formal proofs."
 readme = "README.md"
 requires-python = ">=3.13"
+license = { text = "MIT" }
+authors = [
+  { name = "Jacob Peterson", email = "peterj29@oregonstate.edu" }
+]
 dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["folded_carries*"]

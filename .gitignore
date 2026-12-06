@@ -1,12 +1,27 @@
-# Python-generated files
+# Python
 __pycache__/
 *.py[oc]
 build/
 dist/
 wheels/
 *.egg-info
+.venv/
 
-# Virtual environments
-.venv
+# Compiled native kernel (built automatically on first run)
+folded_carries/_carry_kernel*.so
+
+# Lean build artifacts
+lean/.lake/
+
+# LaTeX build intermediates (keep paper/*.tex, *.bib, *.pdf, figures/*)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+paper/*Notes.bib
 
 .DS_Store

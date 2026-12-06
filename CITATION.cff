@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this artifact, please cite the software and paper metadata below."
+title: "folded-carries: Folded 2-Adic Cyclic-Carry Evaluation, Exact Quantum Sampling, and Machine-Checked Resource Separations"
+type: software
+authors:
+  - family-names: Peterson
+    given-names: Jacob
+    affiliation: Oregon State University
+repository-code: "https://github.com/commotum/folded-carries"
+url: "https://github.com/commotum/folded-carries"
+license: MIT
+preferred-citation:
+  type: article
+  title: "Folded 2-Adic Cyclic Carries: Polynomial-Time Exponential Sums Beyond Curve Genus, Simultaneous Quantum Resource Separations, and Blind Algebraic Recovery"
+  authors:
+    - family-names: Peterson
+      given-names: Jacob
+  year: 2026

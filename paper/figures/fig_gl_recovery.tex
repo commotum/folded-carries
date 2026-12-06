@@ -1,0 +1,28 @@
+% Figure 3: Deterministic global GL(W, F_2) blind recovery scaling.
+\begin{tikzpicture}
+  \begin{semilogyaxis}[
+    width=0.96\columnwidth,
+    height=5.0cm,
+    xlabel={Physical qubits $W = (2r+1)n$},
+    ylabel={Blind $GL(W,\mathbb{F}_2)$ recovery (ms)},
+    xmin=2, xmax=30,
+    ymin=0.3, ymax=3500,
+    xtick={3,6,9,12,15,20,25,28},
+    grid=both,
+    major grid style={black!12},
+    minor grid style={black!5},
+    label style={font=\small},
+    tick label style={font=\scriptsize},
+    legend pos=north west,
+    legend style={font=\scriptsize, fill=white, fill opacity=0.92, draw=black!25, cells={anchor=west}},
+  ]
+    \addplot[color=apsnavy, very thick, mark=*, mark size=2pt]
+      table[x=W, y=recovery_ms] {figures/gl_recovery.dat};
+    \addlegendentry{Certified blind $\mathrm{GL}(W,\mathbb{F}_2)$ recovery}
+
+    \node[anchor=north east, font=\tiny, text=apsnavy, align=right] at (axis cs:29.2, 65)
+      {$W{=}28,\;1{,}642\;\mathrm{CCZ}$\\[-1pt]($430\text{ ms}$)};
+    \node[anchor=north east, font=\tiny, text=black!70, align=right] at (axis cs:24.8, 12)
+      {$W{=}25,\;1{,}166\;\mathrm{CCZ}$\\[-1pt]($209\text{ ms}$)};
+  \end{semilogyaxis}
+\end{tikzpicture}

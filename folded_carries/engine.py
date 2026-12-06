@@ -1,0 +1,641 @@
+"""Exact physical H-phase-H amplitudes via folded 2-adic cyclic carries.
+
+All public bit masks are little-endian. Supports:
+  - FoldedPower: Welch (b=2, delta=1), Niho1 (b=4, delta=1), Niho2 (b=4, delta=3),
+    and Dobbertin (b=5, delta=0);
+  - QuadraticPower: Gold and general Kasami via quadratic pullback;
+  - FastTeich: order-2, 4, 8 Teichmuller character sums;
+  - FastLaurent: Laurent-coupled trilinear field centers.
+"""
+
+from collections import defaultdict
+from fractions import Fraction
+from functools import lru_cache
+from itertools import combinations, product
+from math import comb, factorial, gcd, isqrt
+from secrets import randbits
+
+from . import samplers as old
+from .native_kernel import NativeGraph, library, plan_small_dimensions
+
+Field, Cyclo, ONE, ZERO = old.BinaryField, old.Cyclo, old.ONE, old.ZERO
+bits, parity, matvec = old.bits, old.parity, old.matvec
+
+
+def physical_mask(field, coefficient):
+    """Map field element c to its physical binary trace mask <x, mask> = Tr(c x)."""
+    return sum(field.trace(field.mul(coefficient, 1 << i)) << i for i in range(field.degree))
+
+
+class QuadraticPower:
+    """Gold, or Kasami after its permutation substitution. Labels are physical."""
+
+    def __init__(self, modulus, a, k, family):
+        self.field = f = Field(modulus)
+        self.n = n = f.degree
+        old.check_word(a, n)
+        if family not in ("Gold", "Kasami") or type(k) is not int or k < 0:
+            raise ValueError("expected Gold or Kasami and nonnegative integer k")
+        self.family, self.a, self.k = family, a, k
+        t = 1 << (k % n)
+        if family == "Kasami" and gcd(t + 1, (1 << n) - 1) != 1:
+            raise ValueError("Kasami substitution is not a permutation")
+        self.ab = n % 2 == 1 and gcd(n, k) == 1
+        self.d = t + 1 if family == "Gold" else t * t - t + 1
+        trace = physical_mask(f, a)
+        basis = [1 << i for i in range(n)]
+
+        def frobenius(i):
+            return [f.pow(x, 1 << (i % n)) for x in basis]
+
+        leading = frobenius(k if family == "Gold" else 3 * k)
+        pull = None if family == "Gold" else frobenius(k)
+
+        def entry(i, j):
+            return parity(trace & f.mul(leading[i], basis[j])), (
+                f.mul(pull[i], basis[j]) if pull else (basis[i] if i == j else 0)
+            )
+
+        self.single = [entry(i, i) for i in range(n)]
+        self.cross = []
+        neighbors = [0] * n
+        for i, j in combinations(range(n), 2):
+            s, v = entry(i, j)
+            t_bit, w = entry(j, i)
+            self.cross.append((i, j, s ^ t_bit, v ^ w))
+            if s ^ t_bit:
+                neighbors[i] |= 1 << j
+                neighbors[j] |= 1 << i
+        if family == "Gold":
+            radical = old.Span(neighbors).kernel
+            rhs = sum(parity(trace & f.pow(x, self.d)) << j for j, x in enumerate(radical))
+            equations = old.Span([old.characters(radical, x) for x in basis])
+            self.offset, self.free = equations.solve(rhs), equations.kernel
+
+    def walsh(self, y):
+        old.check_word(y, self.n)
+        linear = sum((s ^ parity(y & x)) << i for i, (s, x) in enumerate(self.single))
+        neighbors = [0] * self.n
+        for i, j, s, x in self.cross:
+            if s ^ parity(y & x):
+                neighbors[i] |= 1 << j
+                neighbors[j] |= 1 << i
+        return old.quadratic_sum(linear, neighbors)
+
+    def amplitude(self, y):
+        return Fraction(self.walsh(y), 1 << self.n)
+
+    def probability(self, y):
+        return self.amplitude(y) ** 2
+
+    def sample(self, getbits=randbits):
+        if self.family == "Gold":
+            return self.offset ^ matvec(self.free, getbits(len(self.free)))
+        if not self.a:
+            return 0
+        if not self.ab:
+            while True:
+                y = getbits(self.n)
+                if getbits(2 * self.n) < self.walsh(y) ** 2:
+                    return y
+        while True:
+            y = getbits(self.n)
+            if self.walsh(y):
+                return y
+
+
+class FastRing(old.LiftRing):
+    """Kronecker-packed polynomial lift ring Z/(2^L)[X]/(F(X))."""
+
+    def __init__(self, f, precision):
+        super().__init__(f, precision)
+        self.lanes = self.pack([self.mask] * self.n)
+        self.shifts = [i * self.stride for i in range(2 * self.n - 1)]
+
+    def add(self, a, b):
+        return (a + b) & self.lanes
+
+    def scale(self, a, b):
+        return (a * (b & self.mask)) & self.lanes
+
+    def mul(self, a, b):
+        if a <= self.mask or b <= self.mask:
+            return (a * b) & self.lanes
+        packed = a * b
+        coeff = [(packed >> shift) & self.mask for shift in self.shifts]
+        for i in range(2 * self.n - 2, self.n - 1, -1):
+            high = coeff[i]
+            for j in self.lower:
+                coeff[i - self.n + j] -= high
+        return sum((c & self.mask) << s for c, s in zip(coeff[: self.n], self.shifts))
+
+
+def interpolation(p, order):
+    limit = order // 2 * p - 1
+    row = [1]
+    weight = ONE
+    table = []
+    for j in range(limit + 1):
+        v = j - j.bit_count()
+        unit = pow(factorial(j) >> v, -1, 1 << p)
+        table.append((row, v, unit, weight))
+        row = [-j * row[0]] + [row[i - 1] - j * row[i] for i in range(1, j + 1)] + [1]
+        weight = weight * (old.ROOT[8 // order] - ONE)
+    return table
+
+
+def close_carries(E, h, delta):
+    """Return the unique signed start vector, or None if the path cannot close."""
+    B = 1 << h
+    period = (1 << (len(E) * h + delta)) - 1
+    first, rem = divmod(sum(x << (i * h) for i, x in enumerate(E)), period)
+    if rem:
+        return None
+    starts = []
+    c = first
+    for x in E:
+        starts.append(c)
+        c, r = divmod(c + x, B)
+        if r:
+            raise ArithmeticError("nonintegral carry at a divisible endpoint")
+    if c != first << delta:
+        raise ArithmeticError("twisted closure")
+    return tuple(starts)
+
+
+def folded_digits(stencils, h, delta):
+    b = len(stencils[0])
+    rows = [[] for _ in range(h)]
+    for i in range(b * h + delta):
+        block, slot = divmod(i, h)
+        for t, stencil in enumerate(stencils):
+            v = [0] * b
+            if i >= b * h:
+                slot = 0
+                v = [x << (i - b * h) for x in stencil]
+            else:
+                for j, x in enumerate(stencil):
+                    v[(block + j) % b] += x if block + j >= b else x << delta
+            rows[slot].append((tuple(v), t, i))
+    return rows
+
+
+class DigitGraph:
+    """Forward reachability followed by reverse liveness on the folded carry graph."""
+
+    def __init__(self, rows, J, delta, *, native=True):
+        h, b = len(rows), len(rows[0][0][0])
+        B = 1 << h
+        period = (1 << (h * b + delta)) - 1
+        vectors = [tuple(dict.fromkeys(v for v, _, _ in row)) for row in rows]
+        extrema = [[(0, 0)] * b for _ in range(h + 1)]
+        for i in reversed(range(h)):
+            for j in range(b):
+                lo, hi = extrema[i + 1][j]
+                col = [v[j] for v in vectors[i]]
+                extrema[i][j] = min(2 * lo, min(col)), max(2 * hi, max(col))
+        weighted = [
+            sum(x << (j * h + i) for j, x in enumerate(v))
+            for i, row in enumerate(vectors)
+            for v in row
+        ] + [0]
+        lo = -((-J * min(weighted)) // period)
+        hi = J * max(weighted) // period
+        ranges = [range(lo, hi + 1)]
+        for a, z in extrema[0][:-1]:
+            lo, hi = -((-(lo + a * J)) // B), (hi + z * J) // B
+            ranges.append(range(lo, hi + 1))
+
+        self.recipes, bins, lookup = [], [], []
+        for vecs in vectors:
+            levels = [{(0,) * b: 0}]
+            recipes = [()]
+            by_parity = defaultdict(list)
+            by_parity[(0,) * b].append((0, (0,) * b, 0))
+            for k in range(1, J + 1):
+                parents = defaultdict(list)
+                for u, idx in levels[-1].items():
+                    for vi, v in enumerate(vecs):
+                        w = tuple(x + y for x, y in zip(u, v))
+                        parents[w].append((idx, vi))
+                level = {}
+                for w, terms in parents.items():
+                    idx = len(recipes)
+                    recipes.append(terms)
+                    level[w] = idx
+                    by_parity[tuple(x % 2 for x in w)].append((k, w, idx))
+                levels.append(level)
+            bins.append(by_parity)
+            lookup.append(levels)
+            self.recipes.append(recipes)
+
+        self.vectors = vectors
+        self.graphs = []
+        self.reached = self.live = self.candidates = self.edges = 0
+
+        max_coord = max(abs(x) for row in vectors for v in row for x in v)
+        use_native_plan = (
+            native
+            and library() is not None
+            and b <= 2
+            and h <= 50
+            and delta < 12
+            and J < 128
+            and max_coord * J < (1 << 20)
+        )
+        nstarts = 0
+        self.native = None
+        if use_native_plan:
+            packed = plan_small_dimensions(
+                h, b, delta, J, ranges, extrema, bins, [len(r) for r in self.recipes]
+            )
+            if packed is not None:
+                self.native, nstarts, self.live, self.reached, self.edges, self.candidates = packed
+            else:
+                use_native_plan = False
+
+        for start in () if use_native_plan else product(*ranges):
+            target = (*start[1:], start[0] << delta)
+            levels = [{(start, 0): 0}]
+            history = []
+            for i in range(h - 1):
+                nxt = {}
+                edges = []
+                scale = 1 << (h - 1 - i)
+                bounds = extrema[i + 1]
+                for (c, used), src in levels[-1].items():
+                    for k, v, idx in bins[i][tuple(x % 2 for x in c)]:
+                        left = J - used - k
+                        if left < 0:
+                            break
+                        w = tuple((x + y) // 2 for x, y in zip(v, c))
+                        if any(
+                            not a * left <= scale * z - u <= hi * left
+                            for u, z, (a, hi) in zip(w, target, bounds)
+                        ):
+                            continue
+                        dest = nxt.setdefault((w, used + k), len(nxt))
+                        edges.append((src, dest, idx, comb(used + k, k)))
+                self.candidates += len(edges)
+                history.append(edges)
+                levels.append(nxt)
+                if not nxt:
+                    break
+            if len(levels) != h:
+                continue
+            final = []
+            for (c, used), src in levels[-1].items():
+                v = tuple(2 * z - x for z, x in zip(target, c))
+                for k in range(J - used + 1):
+                    idx = lookup[-1][k].get(v)
+                    if idx is not None:
+                        final.append((src, used + k, idx, comb(used + k, k)))
+            self.reached += sum(map(len, levels))
+            if not final:
+                continue
+            live = {e[0] for e in final}
+            kept = [final]
+            for layer in reversed(history):
+                valid = [e for e in layer if e[1] in live]
+                kept.append(valid)
+                live = {e[0] for e in valid}
+            compact = []
+            for i, layer in enumerate(reversed(kept)):
+                sources = {x: j for j, x in enumerate(sorted({e[0] for e in layer}))}
+                dests = {x: j for j, x in enumerate(sorted({e[1] for e in layer}))}
+                last = i == h - 1
+                compact.append(
+                    (
+                        J + 1 if last else len(dests),
+                        [(sources[s], d if last else dests[d], idx, f) for s, d, idx, f in layer],
+                    )
+                )
+                self.live += len(sources)
+                self.edges += len(layer)
+            self.graphs.append(compact)
+
+        self.stats = dict(
+            starts=nstarts if use_native_plan else len(self.graphs),
+            forward_states=self.reached,
+            live_states=self.live,
+            live_edges=self.edges,
+            forward_edges=self.candidates,
+        )
+        self.needed = []
+        for i, recipes in enumerate(self.recipes):
+            ids = (
+                set(self.native.indices[i])
+                if use_native_plan
+                else {edge[2] for graph in self.graphs for edge in graph[i][1]}
+            )
+            for j in reversed(range(1, len(recipes))):
+                if j in ids:
+                    ids.update(parent for parent, _ in recipes[j])
+            self.needed.append(sorted(ids - {0}))
+        if not use_native_plan and native and library() is not None and J < 128:
+            self.native = NativeGraph(self)
+
+    def powers(self, ring, i, coeff):
+        values = [1] + [0] * (len(self.recipes[i]) - 1)
+        scalar = all(x <= ring.mask for x in coeff)
+        for j in self.needed[i]:
+            terms = self.recipes[i][j]
+            if scalar:
+                values[j] = sum(values[p] * coeff[v] for p, v in terms) & ring.mask
+            else:
+                values[j] = sum(ring.mul(values[p], coeff[v]) for p, v in terms) & ring.lanes
+        return values
+
+    def run(self, ring, powers, J):
+        if self.native is not None and ring.p <= 128:
+            return self.native.run(ring, powers, J)
+        moments = [0] * (J + 1)
+        scalar = all(max(row) <= ring.mask for row in powers)
+        for graph in self.graphs:
+            prev = [1]
+            for i, (size, edges) in enumerate(graph):
+                nxt = [0] * size if i + 1 < len(graph) else moments
+                local = powers[i]
+                if scalar:
+                    for src, dst, idx, factor in edges:
+                        nxt[dst] = (nxt[dst] + prev[src] * local[idx] * factor) & ring.mask
+                else:
+                    for src, dst, idx, factor in edges:
+                        term = ring.mul(prev[src], local[idx])
+                        nxt[dst] = (nxt[dst] + ring.scale(term, factor)) & ring.lanes
+                prev = nxt
+        return moments
+
+
+class ShortBlockGraph:
+    """Two-term sparse join for short four/five-coordinate blocks (Niho / Dobbertin)."""
+
+    def __init__(self, rows, J, delta):
+        h, b = len(rows), len(rows[0][0][0])
+        n = b * h + delta
+        M = (1 << n) - 1
+        sides = [[], []]
+        for slot, row in enumerate(rows):
+            for vec, t, i in row:
+                E = tuple(v << slot for v in vec)
+                sides[t].append((E, 1 << i))
+        max_coord = max(abs(x) for side in sides for E, _ in side for x in E)
+        radix = 1 << (2 * max_coord * J + 2).bit_length()
+
+        def encode(E):
+            return sum(v * radix**j for j, v in enumerate(E))
+
+        def decode(word):
+            E = []
+            for _ in range(b):
+                r = (word + radix // 2) % radix - radix // 2
+                E.append(r)
+                word = (word - r) // radix
+            return E
+
+        tables = []
+        self.stats = dict(forward_states=0, live_states=0, live_edges=0, starts=0)
+        for side in sides:
+            terms = [(encode(E), u) for E, u in side]
+            table = []
+            current = {(0, 0): 1}
+            for k in range(J + 1):
+                layer = defaultdict(list)
+                nxt = defaultdict(int)
+                for (word, exponent), weight in current.items():
+                    E = decode(word)
+                    sig = sum(x << (j * h) for j, x in enumerate(E)) % M
+                    layer[sig].append((exponent, weight, word))
+                    if k < J:
+                        for shift, u in terms:
+                            nxt[word + shift, (exponent + u) % M] += weight
+                self.stats["forward_states"] += len(current)
+                table.append(layer)
+                current = nxt
+            tables.append(table)
+
+        weights = defaultdict(lambda: defaultdict(int))
+        starts = set()
+        alive = set()
+        for l, left in enumerate(tables[0]):
+            for r, right in enumerate(tables[1][: J - l + 1]):
+                factor = comb(l + r, l)
+                keys = left.keys() if len(left) <= len(right) else ((-s) % M for s in right)
+                for sig in keys:
+                    other = right.get((-sig) % M)
+                    if sig not in left or not other:
+                        continue
+                    for a, v, wa in left[sig]:
+                        for beta, w, wb in other:
+                            c = close_carries(decode(wa + wb), h, delta)
+                            if c is None:
+                                raise ArithmeticError("nonclosing projected path")
+                            starts.add(c)
+                            alive.update(((0, l, a, wa), (1, r, beta, wb)))
+                            weights[a, beta][l, r] += v * w * factor
+                            self.stats["live_edges"] += 1
+        self.stats.update(starts=len(starts), live_states=len(alive))
+        self.columns = [
+            (a, beta, [(l, r, v) for (l, r), v in row.items()])
+            for (a, beta), row in weights.items()
+        ]
+
+    def run(self, ring, conjugates, multipliers, J):
+        def powers(table, exponents):
+            out = {0: 1}
+            for x in exponents:
+                y = x
+                stack = []
+                while y not in out:
+                    stack.append(y)
+                    y &= y - 1
+                for y in reversed(stack):
+                    out[y] = ring.mul(out[y & (y - 1)], table[(y & -y).bit_length() - 1])
+            return out
+
+        aa = powers(conjugates[0], (a for a, _, _ in self.columns))
+        bb = powers(conjugates[1], (b for _, b, _ in self.columns))
+        moments = [0] * (J + 1)
+        for a, b, row in self.columns:
+            coeff = ring.mul(aa[a], bb[b])
+            for l, r, v in row:
+                if (l and not conjugates[0][0]) or (r and not conjugates[1][0]):
+                    continue
+                scale = v if multipliers == (1, 1) else v * multipliers[0] ** l * multipliers[1] ** r
+                moments[l + r] = ring.add(moments[l + r], ring.scale(coeff, scale))
+        return moments
+
+
+class FoldedCarryEngine:
+    """Query-independent folded 2-adic cyclic-carry engine for a signed stencil."""
+
+    def __init__(self, field, h, delta, stencils, order=2, bound=None, *, limit=None, native=True):
+        self.field = field
+        b = len(stencils[0])
+        if not (
+            1 <= b <= 5
+            and h >= 1
+            and delta >= 0
+            and b * h + delta == field.degree
+            and all(len(s) == b for s in stencils)
+            and order in (2, 4, 8)
+        ):
+            raise ValueError("inconsistent folded stencil, field degree or character order")
+        self.h, self.delta, self.stencils, self.order = h, delta, tuple(stencils), order
+        self.p = (bound if bound is not None else (1 << field.degree) - 1).bit_length() + 1
+        self.table = interpolation(self.p, order)
+        self.J = len(self.table) - 1 if limit is None else limit
+        self.ring = FastRing(field, self.p + self.J - self.J.bit_count())
+        self.rows = folded_digits(stencils, h, delta)
+        self.short = b >= 3 and h <= 3 and len(stencils) == 2 and order == 2
+        self.graph = (
+            ShortBlockGraph(self.rows, self.J, delta)
+            if self.short
+            else DigitGraph(self.rows, self.J, delta, native=native and self.ring.p <= 128)
+        )
+        self.stats = self.graph.stats
+        self.last_powers = [None] * h
+        self.conjugates = lru_cache(maxsize=2 * field.degree + 4)(self._conjugates)
+
+    def _conjugates(self, c):
+        old.check_word(c, self.field.degree)
+        vals = [self.ring.teich(c)]
+        for _ in range(1, self.field.degree):
+            vals.append(self.ring.mul(vals[-1], vals[-1]))
+        return vals
+
+    def moments(self, coefficients, multipliers=None):
+        if len(coefficients) != len(self.stencils):
+            raise ValueError("one coefficient per stencil required")
+        mult = tuple(multipliers if multipliers is not None else [1] * len(coefficients))
+        if len(mult) != len(coefficients):
+            raise ValueError("one multiplier per stencil required")
+        conj = [self.conjugates(c) for c in coefficients]
+        ring = self.ring
+        if self.short:
+            return self._descend(self.graph.run(ring, conj, mult, self.J))
+        graph = self.graph
+        tables = []
+        for i, row in enumerate(self.rows):
+            poly = dict.fromkeys(graph.vectors[i], 0)
+            for v, t, j in row:
+                if v in poly:
+                    poly[v] = ring.add(poly[v], ring.scale(conj[t][j], mult[t]))
+            coeff = tuple(poly.values())
+            key = (id(graph), coeff)
+            cache = self.last_powers[i]
+            if cache is None or cache[0] != key:
+                cache = self.last_powers[i] = key, graph.powers(ring, i, coeff)
+            tables.append(cache[1])
+        return self._descend(graph.run(ring, tables, self.J))
+
+    def _descend(self, raw):
+        if any(c > self.ring.mask for c in raw):
+            raise ArithmeticError("moment did not descend to the scalar subring")
+        return [v * ((1 << self.field.degree) - 1) & self.ring.mask for v in raw]
+
+    def character(self, coefficients, multipliers=None):
+        if self.J != len(self.table) - 1:
+            raise ValueError("moment-test truncation cannot certify a character")
+        moments = self.moments(coefficients, multipliers)
+        mod = 1 << self.p
+        result = [0] * 4
+        for row, v, unit, weight in self.table:
+            num = sum(x * y for x, y in zip(row, moments)) & self.ring.mask
+            if num % (1 << v):
+                raise ArithmeticError("nonintegral binomial")
+            value = ((num >> v) * unit) % mod
+            for i, w in enumerate(weight.c):
+                result[i] += value * w
+        return Cyclo(tuple((x + mod // 2) % mod - mod // 2 for x in result))
+
+
+class FoldedPower:
+    """Exact signed Welch / Niho1 / Niho2 / Dobbertin evaluator and AB Born sampler."""
+
+    def __init__(self, modulus, a, family, *, native=True):
+        self.field = f = Field(modulus)
+        self.n = n = f.degree
+        old.check_word(a, n)
+        if not a:
+            raise ValueError("expected nonzero component")
+        if family == "Welch" and n % 2 and n >= 5:
+            h, delta, s = n // 2, 1, (3, 1)
+        elif family == "Niho1" and n % 4 == 1 and n >= 5:
+            h, delta, s = n // 4, 1, (-1, 1, 1, 0)
+        elif family == "Niho2" and n % 4 == 3 and n >= 7:
+            h, delta, s = n // 4, 3, (-1, 0, 2, 4)
+        elif family == "Dobbertin" and n % 5 == 0:
+            h, delta, s = n // 5, 0, (-1, 1, 1, 1, 1)
+        else:
+            raise ValueError("field degree outside the requested exponent family")
+        self.h, self.delta, self.stencil = h, delta, s
+        self.d = sum(v << (j * h) for j, v in enumerate(s))
+        self.family, self.a = family, a
+        self.dual = old.trace_coordinates(f)
+        ab = family != "Dobbertin"
+        bound = (1 << ((n + 1) // 2)) + 1 if ab else (1 << n) - 1
+        self.engine = FoldedCarryEngine(
+            f, h, delta, [s, (1,) + (0,) * (len(s) - 1)], 2, bound, native=native
+        )
+        self.engine.conjugates(a)
+
+    def walsh(self, y):
+        """Return the exact signed Walsh integer W_n(a, y)."""
+        old.check_word(y, self.n)
+        beta = matvec(self.dual, y)
+        return 1 + self.engine.character([self.a, beta]).c[0]
+
+    def amplitude(self, y):
+        return Fraction(self.walsh(y), 1 << self.n)
+
+    def probability(self, y):
+        return self.amplitude(y) ** 2
+
+    def sample(self, getbits=randbits):
+        if self.family == "Dobbertin":
+            raise NotImplementedError("Dobbertin is amplitude-only; no proven uniform AB envelope")
+        while True:
+            y = getbits(self.n)
+            if self.walsh(y):
+                return y
+
+
+class FastTeich(old.TeichFourier):
+    """Optimized order-2/4/8 Teichmuller evaluator and exact cyclotomic sampler."""
+
+    def __init__(self, modulus, a, d=1, order=8, b=0, *, native=True):
+        super().__init__(modulus, a, d, order, b)
+        envelope = d * order // 2 - 1
+        bound = min((1 << self.n) - 1, isqrt(envelope**2 << self.n) + 1)
+        self.engine = FoldedCarryEngine(
+            self.field, self.n, 0, [(d,), (1,), (1,)], order, bound, native=native
+        )
+        self.engine.conjugates(a)
+
+    def amplitude(self, word):
+        old.check_word(word, self.n)
+        y = matvec(self.dual, word)
+        if self.d == 1 and self.order == 2:
+            return ONE if y == self.a else ZERO
+        torus = self.engine.character([self.a, self.b, y], [1, 1, self.order // 2])
+        return (ONE + torus).scale(Fraction(1, 1 << self.n))
+
+
+class FastLaurent(old.CurveCenter):
+    """Optimized Laurent-coupled trilinear field center evaluator and sampler."""
+
+    def __init__(self, modulus, a, d, rank=1, *, native=True):
+        super().__init__(modulus, a, d, rank)
+        bound = min((1 << self.n) - 1, isqrt((d + 1) ** 2 << self.n) + 1)
+        self.engine = FoldedCarryEngine(
+            self.field, self.n, 0, [(d,), (1,), (-1,)], bound=bound, native=native
+        )
+        self.engine.conjugates(a)
+
+    def coefficient(self, y, u, v, c):
+        if not c and self.pure:
+            torus = self.pure.walsh(y) - 1
+        else:
+            torus = self.engine.character([self.a, matvec(self.dual, y), c]).c[0]
+        return torus + ((1 << self.m) if not (u or v) else 0)
