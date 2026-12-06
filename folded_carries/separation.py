@@ -1,21 +1,23 @@
 """Resource lower-bound certificates and exact finite-size separation checks.
 
-Pure Python standard-library implementation covering Theorem 2:
+Pure Python standard-library implementation covering Proposition 2 and Theorem 3:
   1. Stabilizer fidelity ceiling F_stab and stabilizer extent xi >= 1 / F_stab:
      - Exact F_stab = 2^{-n}, xi = 2^n on single-center / Laurent (rn >= 2;
-       3-qubit CCZ exception F_stab = 9/16, xi = 16/9).
-     - Exact Kasami & Welch polar-rank certificate: rank >= n - 5 via
-       degree-6 sigma-polynomial root bound -> F_stab <= 2^{-n} + 2^{-(n-5)/2}.
-  2. Minimum physical MPS bond dimension over every qubit ordering via balanced-cut
-     reduced-state purity (Schmidt rank >= 1 / purity).
-  3. Approximate fermionic-Gaussian rank lower bound over every Jordan-Wigner
-     ordering at any fixed vector error delta < 1:
-       r_delta >= (1 - delta^2)^2 * M / (B_p(W) * (D_0 + M * eta)).
+       3-qubit CCZ exception F_stab = 9/16, xi = 16/9 for Clifford center phase).
+     - Exact Kasami-13 & Welch polar-rank certificate: rank >= n - 5 via
+       degree-6 sigma-polynomial root bound -> eta <= 2^{-(n-5)}.
+  2. Minimum over all W! qubit orderings of the maximum physical MPS bond
+     dimension via the exact 4^k-Pauli reduced-state purity ceiling
+       Tr(rho_A^2) <= U_k = (1 - eta) 2^{-k} + eta 2^k,
+     minimized over prefix cuts 1 <= k <= floor(W/2) (plus balanced-cut bounds).
+  3. Approximate and border fermionic-Gaussian rank lower bound over every
+     Jordan-Wigner ordering at any fixed vector error delta in [0, 1):
+       r_delta >= (1 - delta^2)^2 * B_p(2W) / (B_p(W) * (1 + (B_p(2W) - 1) * eta)).
   4. Honest parity-code controls (SquareCode, DualCode, SCode, GR(8, n)).
 """
 
 from fractions import Fraction
-from math import comb, cos, gcd, pi
+from math import comb, cos, gcd, ldexp, pi, sqrt
 
 from .finite_field import BinaryField, echelon, irreducible_modulus
 
@@ -35,7 +37,7 @@ def _fwht_complex(vec):
 
 
 def exact_phase_stabilizer_fidelity(phases_mod_8, n):
-    """Exact max_{affine + quadratic over Z_4} |<phi | psi>|^2 on n <= 6 qubits.
+    """Exhaustive floating-point max_{affine + quadratic over Z_4} |<phi | psi>|^2 on n <= 5 qubits.
 
     Enumerates all affine subspaces A <= F_2^n and all Z_4-quadratic stabilizer phases
     on A (upper-triangular binary matrix for CZ + Z_4 diagonal for Z/S), using FWHT
@@ -117,45 +119,61 @@ def _coset_reps(basis, n):
     return reps
 
 
-def power_polar_rank(n, d, a=1, modulus=None):
-    """Exact minimum binary rank of the polarized cubic Tr(a((x+u)^d + x^d + u^d)) over u != 0.
+def _polar_rank_at(f, a, d, n, u):
+    rows = []
+    for i in range(n):
+        ei = 1 << i
+        row = 0
+        for j in range(n):
+            ej = 1 << j
+            # Third derivative D_u D_{ei} D_{ej} Tr(a x^d) at x = 0
+            val = (
+                f.pow(u ^ ei ^ ej, d)
+                ^ f.pow(u ^ ei, d)
+                ^ f.pow(u ^ ej, d)
+                ^ f.pow(ei ^ ej, d)
+                ^ f.pow(u, d)
+                ^ f.pow(ei, d)
+                ^ f.pow(ej, d)
+            )
+            if f.trace(f.mul(a, val)):
+                row |= 1 << j
+        rows.append(row)
+    return len(echelon(rows))
 
-    For Welch (d = 2^{(n-1)/2} + 3) and Kasami-13 (d = 13, k = 2) on odd n,
-    the third derivative yields a degree-6 sigma-polynomial in Frobenius, forcing
-    minimum binary rank >= n - 5 for all nonzero directions u.
+
+def power_polar_rank(n, d, a=1, modulus=None):
+    """Exact exhaustive minimum binary rank of D_u D_h D_w Tr(a x^d) over all u != 0 (n <= 9).
+
+    For larger n, use sample_power_polar_rank to search for sharpness witnesses (upper
+    bounds on the minimum) or use the certified sigma-polynomial lower bound n - 5 for
+    Welch and Kasami-13 on odd n.
+    """
+    if n > 9:
+        raise ValueError(
+            "exhaustive power_polar_rank is restricted to n <= 9; "
+            "use sample_power_polar_rank for witnesses or the theorem floor n - 5"
+        )
+    mod = irreducible_modulus(n) if modulus is None else modulus
+    f = BinaryField(mod)
+    return min(_polar_rank_at(f, a, d, n, u) for u in range(1, 1 << n))
+
+
+def sample_power_polar_rank(n, d, a=1, samples=None, modulus=None):
+    """Sampled minimum binary polar rank over chosen nonzero directions u.
+
+    Returns an UPPER bound on the true minimum polar rank (useful for sharpness
+    witnesses; never a certified lower bound for n > 9).
     """
     mod = irreducible_modulus(n) if modulus is None else modulus
     f = BinaryField(mod)
-    # By multiplicative homogeneity, testing u = 1 covers all directions when a ranges,
-    # and for fixed a we can evaluate the polar matrix directly at u = 1 (and random/all u for small n).
-    def rank_at(u):
-        rows = []
-        for i in range(n):
-            ei = 1 << i
-            row = 0
-            for j in range(n):
-                ej = 1 << j
-                # Third derivative D_u D_{ei} D_{ej} Tr(a x^d) at x = 0
-                val = (
-                    f.pow(u ^ ei ^ ej, d)
-                    ^ f.pow(u ^ ei, d)
-                    ^ f.pow(u ^ ej, d)
-                    ^ f.pow(ei ^ ej, d)
-                    ^ f.pow(u, d)
-                    ^ f.pow(ei, d)
-                    ^ f.pow(ej, d)
-                )
-                if f.trace(f.mul(a, val)):
-                    row |= 1 << j
-            rows.append(row)
-        return len(echelon(rows))
-
-    if n <= 9:
-        return min(rank_at(u) for u in range(1, 1 << n))
-    # For odd n and monomial x^d, rescaling x -> u x gives Tr((a u^d) x^d);
-    # sample deterministic spread of directions plus u = 1.
-    samples = [1, 2, 3, 5, 7, (1 << n) - 1]
-    return min(rank_at(u) for u in samples if u < (1 << n))
+    if samples is None:
+        samples = [u for u in (1, 2, 3, 5, 7, (1 << n) - 1) if 1 <= u < (1 << n)]
+    else:
+        samples = [u for u in samples if 1 <= u < (1 << n)]
+    if not samples:
+        raise ValueError("expected at least one nonzero shift direction u in [1, 2^n)")
+    return min(_polar_rank_at(f, a, d, n, u) for u in samples)
 
 
 def unary_stabilizer_extent_bound(n, min_polar_rank):
@@ -201,28 +219,62 @@ def binom_ball(W, p):
     return sum(comb(W, j) for j in range(p + 1))
 
 
+def _sqrt_fraction(q):
+    """Underflow-safe floating-point square root of a nonnegative Fraction."""
+    if q < 0:
+        raise ValueError("expected nonnegative Fraction")
+    if q == 0:
+        return 0.0
+    # Shift by an even number of bits so the ratio sits near [0.25, 4.0) before sqrt.
+    diff = q.numerator.bit_length() - q.denominator.bit_length()
+    even_shift = diff & ~1
+    if even_shift >= 0:
+        scaled = q.numerator / (q.denominator << even_shift)
+    else:
+        scaled = (q.numerator << (-even_shift)) / q.denominator
+    return ldexp(sqrt(scaled), even_shift // 2)
+
+
 def approx_gaussian_rank_lower_bound(W, p, eta, delta, D0=1):
-    """Certified approximate fermionic-Gaussian rank lower bound (Theorem 2).
+    """Certified approximate fermionic-Gaussian rank lower bound (Proposition 2).
 
     Valid for every Jordan-Wigner ordering and any vector error delta in [0, 1):
-      r_delta >= (1 - delta^2)^2 * B_p(2W) / (B_p(W) * (D0 + B_p(2W) * eta))
+      r_delta >= (1 - delta^2)^2 * B_p(2W) / (B_p(W) * (1 + (B_p(2W) - 1) * eta))
+    when D0 = 1 (and B_p(W) * (D0 + B_p(2W) * eta) for general diagonal shift D0),
     computed with exact rational arithmetic (no floating-point overflow).
     """
     delta_q = delta if isinstance(delta, Fraction) else Fraction(str(delta))
     if not Fraction(0) <= delta_q < Fraction(1):
         raise ValueError("delta must lie in [0, 1)")
     eta_q = eta if isinstance(eta, Fraction) else Fraction(eta)
+    if not Fraction(0) <= eta_q <= Fraction(1):
+        raise ValueError("eta must lie in [0, 1]")
     d0_q = D0 if isinstance(D0, Fraction) else Fraction(D0)
     M = binom_ball(2 * W, p)
     B = binom_ball(W, p)
     num = (1 - delta_q * delta_q) ** 2 * M
-    den = B * (d0_q + M * eta_q)
+    if d0_q == 1:
+        den = B * (1 + (M - 1) * eta_q)
+    else:
+        den = B * (d0_q + M * eta_q)
     return num / den
+
+
+def marginal_l1_upper_bound(k, eta):
+    """Certified trace-norm distance ceiling ||rho_A - I/2^k||_1 <= min(2(1-2^{-k}), sqrt((4^k-1)*eta))."""
+    if type(k) is not int or k < 0:
+        raise ValueError("subsystem size k must be a nonnegative integer")
+    eta_q = eta if isinstance(eta, Fraction) else Fraction(eta)
+    if not Fraction(0) <= eta_q <= Fraction(1):
+        raise ValueError("eta must lie in [0, 1]")
+    sq_bound = ((1 << (2 * k)) - 1) * eta_q
+    trivial = 2.0 * (1.0 - ldexp(1.0, -k))
+    return min(trivial, _sqrt_fraction(sq_bound))
 
 
 def welch_kasami_triple_separation(n, delta=Fraction(1, 2)):
     """Return simultaneous certified lower bounds (extent, exact/approx MPS bond dim,
-    balanced-cut trace distance, and approx/border Gaussian rank) for Welch
+    balanced-cut bounds, and approx/border Gaussian rank) for Welch
     (d = 2^{(n-1)/2} + 3) and Kasami-13 (d = 13, k = 2) on odd n >= 7.
     """
     if n < 7 or n % 2 == 0:
@@ -238,23 +290,55 @@ def welch_kasami_triple_separation(n, delta=Fraction(1, 2)):
 def unified_eta_bounds(W, eta, *, delta=Fraction(1, 2), eps=Fraction(1, 2), D0=1):
     """Unified resource lower bounds from max_{P != I} |<psi|P|psi>|^2 <= eta.
 
-    Returns certified lower bounds on stabilizer extent, exact and eps-approximate MPS
-    bond dimension on balanced cuts, balanced-cut trace-norm distance to I/2^k, and
-    delta-approximate (and border) fermionic-Gaussian rank.
+    Uses the exact 4^k-Pauli reduced-purity bound:
+      Tr(rho_A^2) <= U_k = (1 - eta) 2^{-k} + eta 2^k,
+    optimizing the prefix cut 1 <= k <= floor(W/2) for maximum physical MPS bond
+    dimension across every qubit ordering, while also reporting balanced-cut bounds
+    and approximate/border fermionic-Gaussian rank.
     """
+    if type(W) is not int or W < 1:
+        raise ValueError("width W must be a positive integer")
     eta_q = eta if isinstance(eta, Fraction) else Fraction(eta)
+    if not Fraction(0) <= eta_q <= Fraction(1):
+        raise ValueError("eta must lie in [0, 1]")
     delta_q = delta if isinstance(delta, Fraction) else Fraction(str(delta))
     eps_q = eps if isinstance(eps, Fraction) else Fraction(str(eps))
-    sqrt_eta = float(eta_q) ** 0.5
-    f_upper = 2.0 ** (-W) + (1.0 - 2.0 ** (-W)) * sqrt_eta
+    if not Fraction(0) <= delta_q < Fraction(1):
+        raise ValueError("delta must lie in [0, 1)")
+    if not Fraction(0) <= eps_q < Fraction(1):
+        raise ValueError("eps must lie in [0, 1)")
+
+    sqrt_eta = _sqrt_fraction(eta_q)
+    two_neg_W = ldexp(1.0, -W)
+    f_upper = two_neg_W + (1.0 - two_neg_W) * sqrt_eta
     extent_lower = 1.0 / f_upper
-    cut = W // 2
-    purity_upper = Fraction(1, 1 << cut) + eta_q
-    mps_exact_lower = Fraction(1, 1) / purity_upper
+
+    def purity_ceiling(k):
+        dim = 1 << k
+        return (1 - eta_q) / dim + eta_q * dim
+
+    if W >= 2:
+        cut = min(range(1, W // 2 + 1), key=purity_ceiling)
+        purity_upper = min(Fraction(1), purity_ceiling(cut))
+        bal_cut = W // 2
+        bal_purity_upper = min(Fraction(1), purity_ceiling(bal_cut))
+    else:
+        cut = 0
+        purity_upper = Fraction(1)
+        bal_cut = 0
+        bal_purity_upper = Fraction(1)
+
+    mps_exact_lower = Fraction(1) / purity_upper
     mps_approx_lower = (1 - eps_q * eps_q) ** 2 / purity_upper
-    marginal_l1_upper = (float(1 << cut) * float(eta_q)) ** 0.5
+    bal_mps_exact_lower = Fraction(1) / bal_purity_upper
+    bal_mps_approx_lower = (1 - eps_q * eps_q) ** 2 / bal_purity_upper
+    bal_l1_sq_upper = ((1 << (2 * bal_cut)) - 1) * eta_q
+    bal_l1_upper = marginal_l1_upper_bound(bal_cut, eta_q)
+
     best_p, g_rank = 1, Fraction(0)
-    for p_cand in range(1, W // 2 + 1):
+    for p_cand in range(1, max(1, W // 2) + 1):
+        if 2 * p_cand > W:
+            break
         val = approx_gaussian_rank_lower_bound(W, p_cand, eta=eta_q, delta=delta_q, D0=D0)
         if val > g_rank:
             best_p, g_rank = p_cand, val
@@ -265,9 +349,18 @@ def unified_eta_bounds(W, eta, *, delta=Fraction(1, 2), eps=Fraction(1, 2), D0=1
         "eta": eta_q,
         "stabilizer_fidelity_upper": f_upper,
         "stabilizer_extent_lower": extent_lower,
+        "optimal_cut": cut,
+        "purity_upper_exact": purity_upper,
         "mps_bond_lower": float(mps_exact_lower),
         "mps_approx_bond_lower": float(mps_approx_lower),
-        "balanced_marginal_l1_upper": marginal_l1_upper,
+        "mps_bond_lower_exact": mps_exact_lower,
+        "mps_approx_bond_lower_exact": mps_approx_lower,
+        "balanced_cut": bal_cut,
+        "balanced_purity_upper_exact": bal_purity_upper,
+        "balanced_mps_bond_lower": float(bal_mps_exact_lower),
+        "balanced_mps_approx_bond_lower": float(bal_mps_approx_lower),
+        "balanced_l1_squared_upper_exact": bal_l1_sq_upper,
+        "balanced_marginal_l1_upper": bal_l1_upper,
         "gaussian_degree_p": best_p,
         "approx_gaussian_rank_lower": float(g_rank),
         "approx_gaussian_rank_exact": g_rank,
@@ -279,10 +372,14 @@ def unified_eta_bounds(W, eta, *, delta=Fraction(1, 2), eps=Fraction(1, 2), D0=1
 def teich8_eta_bound(n, d):
     """Uniform Pauli correlation bound eta(psi) <= (4d - 2)^2 * 2^{-n} for order-8 Teichmuller.
 
-    Valid for every odd d >= 1, n >= 2 * ceil(log2(4d)), a != 0 (and b = 0 for d = 1).
+    Valid for every odd d >= 1, n >= 2 * ceil(log2(4d)) = 2 * (4d - 1).bit_length(),
+    a != 0 (and b = 0 for d = 1).
     """
-    if d < 1 or d % 2 == 0:
+    if type(d) is not int or d < 1 or d % 2 == 0:
         raise ValueError("expected odd exponent d >= 1")
+    min_n = 2 * (4 * d - 1).bit_length()
+    if type(n) is not int or n < min_n:
+        raise ValueError(f"order-8 Teichmuller KHC separation requires n >= {min_n} for d={d}")
     return Fraction((4 * d - 2) ** 2, 1 << n)
 
 

@@ -12,7 +12,7 @@ from collections import defaultdict
 from fractions import Fraction
 from functools import lru_cache
 from itertools import combinations, product
-from math import comb, factorial, gcd, isqrt
+from math import comb, factorial, gcd, isqrt, prod
 from secrets import randbits
 
 from . import samplers as old
@@ -184,6 +184,8 @@ class DigitGraph:
     """Forward reachability followed by reverse liveness on the folded carry graph."""
 
     def __init__(self, rows, J, delta, *, native=True):
+        if type(J) is not int or J < 0:
+            raise ValueError("moment degree limit J must be a nonnegative integer")
         h, b = len(rows), len(rows[0][0][0])
         B = 1 << h
         period = (1 << (h * b + delta)) - 1
@@ -239,15 +241,19 @@ class DigitGraph:
         self.graphs = []
         self.reached = self.live = self.candidates = self.edges = 0
 
-        max_coord = max(abs(x) for row in vectors for v in row for x in v)
+        max_coord = max((abs(x) for row in vectors for v in row for x in v), default=0)
+        total_starts = prod(len(r) for r in ranges)
+        max_start = max((max(abs(r.start), abs(r.stop - 1)) for r in ranges if r), default=0)
         use_native_plan = (
             native
             and library() is not None
             and b <= 2
             and h <= 120
             and delta < 12
-            and J < 128
+            and 1 <= J < 128
             and max_coord * J < (1 << 20)
+            and max_start < (1 << 20)
+            and total_starts <= 10_000_000
         )
         nstarts = 0
         self.native = None
@@ -353,8 +359,13 @@ class DigitGraph:
         return values
 
     def run(self, ring, powers, J):
-        if self.native is not None and ring.p <= 128:
-            return self.native.run(ring, powers, J)
+        if self.native is not None:
+            if ring.p <= 128:
+                return self.native.run(ring, powers, J)
+            if not self.graphs:
+                raise ValueError(
+                    "native-planned DigitGraph supports ring.p <= 128; construct with native=False for wider rings"
+                )
         moments = [0] * (J + 1)
         scalar = all(max(row) <= ring.mask for row in powers)
         for graph in self.graphs:
@@ -556,6 +567,11 @@ class FoldedCarryEngine:
     def character(self, coefficients, multipliers=None):
         if self.J != len(self.table) - 1:
             raise ValueError("moment-test truncation cannot certify a character")
+        needed_bits = self.p + self.J - self.J.bit_count()
+        if self.ring.p < needed_bits:
+            raise ValueError(
+                f"insufficient guard precision for certified character evaluation ({self.ring.p} < {needed_bits})"
+            )
         moments = self.moments(coefficients, multipliers)
         mod = 1 << self.p
         result = [0] * 4
@@ -657,6 +673,9 @@ def _egcd(a, b):
 def dobbertin_exceptional_betas(field, a, d):
     """Deterministically compute E_a = {0} union {beta in F_{2^n}* : beta^d = a} (|E_a| <= 4)."""
     n = field.degree
+    old.check_word(a, n)
+    if not a:
+        raise ValueError("expected nonzero component a")
     N_minus_1 = (1 << n) - 1
     g, u, _ = _egcd(d, N_minus_1)
     u %= N_minus_1
@@ -678,6 +697,8 @@ def dobbertin_exceptional_betas(field, a, d):
 
 def _uniform_below(limit, getbits):
     """Exact fair-bit uniform integer in [0, limit)."""
+    if type(limit) is not int or limit < 1:
+        raise ValueError("limit must be a positive integer")
     width = (limit - 1).bit_length()
     while True:
         v = getbits(width)
@@ -781,6 +802,10 @@ class FoldedPower:
 
     def walsh_pair(self, a_override, beta):
         """Evaluate W_n(a_override, beta) directly in field trace coordinates."""
+        old.check_word(a_override, self.n)
+        old.check_word(beta, self.n)
+        if not a_override:
+            return (1 << self.n) if beta == 0 else 0
         if self.welch_mod4:
             return self._welch_from_moments(self.engine.moments([a_override, beta]))
         return 1 + self.engine.character([a_override, beta]).c[0]
@@ -882,6 +907,53 @@ class FoldedPower:
             y = getbits(self.n)
             if self.walsh(y):
                 return y
+
+    def sample_tv(self, bits_precision, getbits=randbits, *, zero_slack=False):
+        """Bounded-call fair-bit Born sampler with certified total variation distance <= 2^{-bits_precision}.
+
+        For Dobbertin, pads the exact integer ticket total m_tot <= 5 N^2 to the next power of 2
+        (<= 8 N^2), so each bounded-cost raw draw succeeds with exact probability N^2 / 2^width >= 1/8
+        and 6 * bits_precision attempts guarantee failure probability <= (7/8)^{6B} < 2^{-B}.
+        For Welch and Niho (exact AB support of size 2^{n-1}), each draw succeeds with probability 1/2,
+        so bits_precision attempts guarantee failure probability = 2^{-B}.
+        """
+        if type(bits_precision) is not int or bits_precision < 1:
+            raise ValueError("bits_precision must be a positive integer")
+        if self.family == "Dobbertin":
+            exc_items, exc_set, m_exc = self._init_dobbertin_exceptional()
+            N = 1 << self.n
+            m_tot = 4 * N * N + m_exc
+            width = (m_tot - 1).bit_length()
+            for _ in range(6 * bits_precision):
+                u = getbits(width)
+                if u >= m_tot:
+                    continue
+                if u < m_exc:
+                    acc = 0
+                    for y, _, w2 in exc_items:
+                        acc += w2
+                        if u < acc:
+                            return y
+                else:
+                    y = getbits(self.n)
+                    if y in exc_set:
+                        continue
+                    w = self.walsh(y)
+                    w2 = w * w
+                    if w2 > 4 * N:
+                        raise ArithmeticError(
+                            f"Dobbertin regular coefficient {w} exceeded Hasse bound 2*sqrt(N)"
+                        )
+                    if getbits(self.n + 2) < w2:
+                        return y
+            return 0
+        for _ in range(bits_precision):
+            y = getbits(self.n)
+            if (self.family == "Welch" and zero_slack and self.support_nonzero(y)) or (
+                not (self.family == "Welch" and zero_slack) and self.walsh(y)
+            ):
+                return y
+        return 0
 
 
 class FastTeich(old.TeichFourier):

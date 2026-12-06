@@ -11,7 +11,7 @@ url: "https://github.com/commotum/folded-carries"
 license: MIT
 preferred-citation:
   type: article
-  title: "Folded 2-Adic Cyclic Carries: Polynomial-Time Exponential Sums Beyond Curve Genus, Simultaneous Quantum Resource Separations, and Blind Algebraic Recovery"
+  title: "Folded 2-Adic Cyclic Carries: Arithmetic-Width Tractability Beyond Curve Genus, Pauli-Orbit Resource Separations, and Blind Algebraic Recovery"
   authors:
     - family-names: Peterson
       given-names: Jacob

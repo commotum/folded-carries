@@ -148,8 +148,9 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
 
     sep = fc.welch_kasami_triple_separation(n, delta=0.5) if n >= 7 else None
     if sep is not None:
+        from fractions import Fraction
         sep = {
-            k: (str(v) if k in ("approx_gaussian_rank_exact", "eta") else v)
+            k: (str(v) if isinstance(v, Fraction) else v)
             for k, v in sep.items()
         }
     row = {

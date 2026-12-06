@@ -672,18 +672,26 @@ def _pure_partition(tensor):
     return None
 
 
-def recover_permuted_single_center(width, raw_gates, exponents=_EXPONENTS):
-    return _permuted_single(width, raw_gates, exponents, True)
+def _to_anf(width, raw_gates_or_anf):
+    _positive(width, "width")
+    anf = raw_gates_or_anf if isinstance(raw_gates_or_anf, ANF) else ANF.from_gates(width, raw_gates_or_anf)
+    if anf.width != width:
+        raise ValueError("ANF width differs from requested width")
+    return anf
 
 
-def recover_permuted_curve(width, raw_gates, exponents=_EXPONENTS):
+def recover_permuted_single_center(width, raw_gates_or_anf, exponents=_EXPONENTS):
+    return _permuted_single(width, raw_gates_or_anf, exponents, True)
+
+
+def recover_permuted_curve(width, raw_gates_or_anf, exponents=_EXPONENTS):
     """Require a certified nonzero coefficient witness even on a pure trace function."""
-    return _permuted_single(width, raw_gates, exponents, False)
+    return _permuted_single(width, raw_gates_or_anf, exponents, False)
 
 
-def _permuted_single(width, raw_gates, exponents, allow_pure):
+def _permuted_single(width, raw_gates_or_anf, exponents, allow_pure):
     ds = _exponents(exponents)
-    anf = ANF.from_gates(width, raw_gates)
+    anf = _to_anf(width, raw_gates_or_anf)
     tensor = slices((t for t in anf.terms if t.bit_count() == 3), width)
     groups = _pure_partition(tensor)
     if groups:
@@ -744,8 +752,8 @@ def _two_layout(anf, groups):
     return None
 
 
-def recover_permuted_two_center(width, raw_gates):
-    anf = ANF.from_gates(width, raw_gates)
+def recover_permuted_two_center(width, raw_gates_or_anf):
+    anf = _to_anf(width, raw_gates_or_anf)
     tensor = slices((t for t in anf.terms if t.bit_count() == 3), width)
     for pair in combinations(_quotients(tensor), 2):
         groups = _classify(anf, pair)
@@ -756,9 +764,9 @@ def recover_permuted_two_center(width, raw_gates):
     return None
 
 
-def recognize_two_center(width, raw_gates, leaf_sizes=None):
+def recognize_two_center(width, raw_gates_or_anf, leaf_sizes=None):
     """Contiguous center,L1,R1,L2,R2 with optional supplied leaf widths."""
-    anf = ANF.from_gates(width, raw_gates)
+    anf = _to_anf(width, raw_gates_or_anf)
     if leaf_sizes is not None:
         if (not isinstance(leaf_sizes,(tuple,list)) or len(leaf_sizes) != 2
                 or any(type(m) is not int or m < 1 for m in leaf_sizes)

@@ -8,7 +8,7 @@ from array import array
 import ctypes as ct
 from functools import lru_cache
 from itertools import product
-from math import comb
+from math import comb, prod
 import os
 from pathlib import Path
 import shutil
@@ -115,6 +115,8 @@ def plan_small_dimensions(h, b, delta, J, ranges, extrema, bins, recipe_sizes, v
     lib = library()
     if lib is None:
         return None
+    if J < 1 or prod(len(r) for r in ranges) > 10_000_000:
+        return None
     starts = array("i")
     for coords in product(*ranges):
         starts.extend(coords if b == 2 else (*coords, 0))
@@ -210,11 +212,24 @@ def primitive_element(field):
 
 
 def direct_power_walsh(field, a, d, y):
-    """Exact streaming C++17 brute-force Walsh integer W_n(a, y) = sum_x (-1)^{Tr(a x^d) + <x, y>}."""
+    """Exact streaming C++17 brute-force Walsh integer W_n(a, y) = sum_x (-1)^{Tr(a x^d) + <x, y>}.
+
+    Requires positive exponent d >= 1 and 1 <= n <= 62 (so x = 0 contributes 0^d = 0 -> +1
+    and signed int64 accumulation cannot overflow).
+    """
     lib = library()
     if lib is None:
         raise RuntimeError("C++17 compiler unavailable for direct native oracle")
     n = field.degree
+    if not (1 <= n <= 62):
+        raise ValueError(f"direct_power_walsh requires 1 <= n <= 62, got n={n}")
+    if type(d) is not int or d < 1:
+        raise ValueError(f"direct_power_walsh requires positive integer exponent d >= 1, got {d!r}")
+    limit = 1 << n
+    if type(a) is not int or not (0 <= a < limit):
+        raise ValueError("coefficient a outside field register")
+    if type(y) is not int or not (0 <= y < limit):
+        raise ValueError("frequency y outside physical register")
     g = primitive_element(field)
     step = field.pow(g, d)
     trace_mask = sum(field.trace(field.mul(a, 1 << i)) << i for i in range(n))

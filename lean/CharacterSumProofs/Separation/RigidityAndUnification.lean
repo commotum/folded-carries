@@ -201,6 +201,39 @@ theorem l1_envelope_le_branch_count {J : Type} (js : List J) (r : J → R)
   simp only [Semiring.one_mul, Sum.const, Semiring.mul_one, unit] at h
   exact h
 
+/-- Exact 4^k-Pauli subsystem purity ceiling: on a k-qubit subsystem A,
+Pauli orthogonality gives 2^k Tr(rho_A^2) = sum_{P in S} <P_A ⊗ I>^2 <= 1 + (4^k - 1) eta. -/
+theorem pauli_subsystem_purity_bound {P : Type} (S : List P) (idP : P)
+    (e : P → R) (k : Nat) (purity η : R)
+    (card : S.length = 4 ^ k) (mem : idP ∈ S) (nd : S.Nodup)
+    (hid : e idP = 1) (off : ∀ p ∈ S, p ≠ idP → e p * e p ≤ η)
+    (parseval : (2 : R) ^ k * purity = sumL S (fun p => e p * e p)) :
+    (2 : R) ^ k * purity ≤ 1 + ((4 : R) ^ k - 1) * η := by
+  have hpow : ∀ m : Nat, (OfNat.ofNat (4 ^ m) : R) = (4 : R) ^ m := by
+    intro m
+    induction m with
+    | zero => rw [Nat.pow_zero, Semiring.pow_zero]
+    | succ m ih => rw [Nat.pow_succ, Semiring.ofNat_mul, ih, Semiring.pow_succ]
+  have hid2 : e idP * e idP = 1 := by rw [hid, Semiring.one_mul]
+  have hsum := pauli_correlation_fidelity_sum S idP (fun p => e p * e p) η mem nd hid2 off
+  rw [← parseval, card, hpow k] at hsum
+  grind
+
+/-- Corrected 4^k-Pauli approximate MPS Schmidt-rank lower bound across a k-qubit cut:
+2^k (1 - ε^2)^2 <= s * (1 + (4^k - 1) η). -/
+theorem pauli_approx_mps_lower_bound {ι : Type} (top : List ι) (lam : ι → R)
+    (k : Nat) (ε purity η : R) (hε : 0 ≤ 1 - ε * ε)
+    (capture : 1 - ε * ε ≤ sumL top lam)
+    (topSq : sumL top (fun i => lam i * lam i) ≤ purity)
+    (cap : (2 : R) ^ k * purity ≤ 1 + ((4 : R) ^ k - 1) * η) :
+    (2 : R) ^ k * ((1 - ε * ε) * (1 - ε * ε)) ≤
+      OfNat.ofNat top.length * (1 + ((4 : R) ^ k - 1) * η) := by
+  have hsch := approx_mps_schmidt_lower_bound top lam ε purity hε capture topSq
+  have h2k : (0 : R) ≤ (2 : R) ^ k := pow_nn (show (0 : R) ≤ (2 : R) by grind) k
+  have h1 := OrderedRing.mul_le_mul_of_nonneg_left hsch h2k
+  have h2 := OrderedRing.mul_le_mul_of_nonneg_left cap (OrderedRing.ofNat_nonneg top.length)
+  grind
+
 end UnifiedBounds
 
 section DobbertinRejection
@@ -210,8 +243,9 @@ open scoped Classical
 
 /-- Disjoint-mixture Dobbertin exact rejection law:
 isolating an exceptional set E with total mass P_exc <= 1 and bounding regular
-outputs by 4/N yields an envelope Q >= P with total mass C <= 5 and exact
-acceptance probability 1/C >= 1/5 (expected <= 5 proposals). -/
+outputs by 4/N yields an unnormalized envelope Q_0 >= P with total mass C <= 5,
+normalized proposal Q = Q_0 / C satisfying P <= C * Q, and exact acceptance
+probability 1/C >= 1/5 (expected <= 5 proposals). -/
 theorem dobbertin_disjoint_rejection_law {Y : Type} (ys : List Y)
     (P : Y → K) (exc : Y → Bool) (N invN invC : K)
     (hN_len : OfNat.ofNat ys.length = N)
@@ -262,5 +296,16 @@ theorem dobbertin_disjoint_rejection_law {Y : Type} (ys : List Y)
   exact ⟨hC_le5, hQ_sum, hrej.1, hrej.2⟩
 
 end DobbertinRejection
+
+/-- On one output, two identity branches with opposite normalized weights cancel:
+normalized coefficients and normalized branches alone do not prevent zero output
+without combined-state normalization on the input. -/
+theorem cancelling_branches :
+    let b : Bool → Rat × Rat := fun j => if j then (-1 / 2, -1 / 2) else (1 / 2, 1 / 2)
+    let a : Bool → Rat × Rat := fun _ => (1, 0)
+    sumL [false, true] (fun j => normSq (b j)) = 1 ∧
+    (∀ j, normSq (a j) = 1) ∧ normSq (coherent [false, true] b a) = 0 := by
+  dsimp [sumL, normSq, coherent, cmul]
+  constructor <;> grind
 
 end CharacterSumProofs.Separation

@@ -171,8 +171,9 @@ extern "C" void* plan_graph(int h, int b, int delta, int J, int nstart, const in
     }
 
     // Determine global grid bounds for flat L1/L2 cache array during backward Dijkstra.
+    if (J < 1 || nstart <= 0) return result;
     int s_xlo = 0, s_xhi = 0, s_ylo = 0, s_yhi = 0;
-    for (int s = 0; s < nstart; s++) {
+    for (size_t s = 0; s < size_t(nstart); s++) {
         int x0 = starts[2 * s], y0 = starts[2 * s + 1];
         int tx = (b == 1) ? x0 * (1 << delta) : y0;
         int ty = (b == 1) ? 0 : x0 * (1 << delta);
@@ -206,7 +207,7 @@ extern "C" void* plan_graph(int h, int b, int delta, int J, int nstart, const in
     std::vector<int> active, next_active;
     std::vector<std::vector<std::array<int, 3>>> B_layers(h + 1);
 
-    for (int s = 0; s < nstart; s++) {
+    for (size_t s = 0; s < size_t(nstart); s++) {
         int x0 = starts[2 * s], y0 = starts[2 * s + 1];
         int tx = (b == 1) ? x0 * (1 << delta) : y0;
         int ty = (b == 1) ? 0 : x0 * (1 << delta);
@@ -498,7 +499,7 @@ extern "C" void* plan_graph(int h, int b, int delta, int J, int nstart, const in
             row.resize(write);
             dst.swap(src);
         }
-        result->starts.push_back(s);
+        result->starts.push_back(int(s));
         for (auto& row : history) {
             result->sizes.push_back((int)row.size());
             result->arcs.insert(result->arcs.end(), row.begin(), row.end());

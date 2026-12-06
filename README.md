@@ -29,10 +29,10 @@ python3 verify.py
 A successful run ends with:
 
 ```text
-[PASS] Theorem 1 (folded carries & pullbacks): 7559 exact checks in ...
-[PASS] Theorem 2 (triple resource separation & controls): 35 exact checks in ...
-[PASS] Theorem 3 (trace-zero, perturbation, perm, global GL): 1959 exact checks in ...
-PASS all: 9553 deterministic checks in ...
+[PASS] Theorem 1 (folded carries & pullbacks): 7600 exact checks in ...
+[PASS] Theorem 2 (triple resource separation & controls): 46 exact checks in ...
+[PASS] Theorem 3 (trace-zero, perturbation, perm, global GL): 2130 exact checks in ...
+PASS all: 9776 deterministic checks in ...
 ```
 
 Pass `--full` to run the exhaustive $6! = 720$ wire-permutation sweep and full
@@ -59,10 +59,12 @@ The verifier checks:
   exact exhaustive stabilizer-fidelity enumeration on small widths (including
   the 3-qubit `CCZ` exception $F_{\mathrm{stab}} = 9/16$ and single-center
   $rn \ge 2$ equality $F_{\mathrm{stab}} = 2^{-n}$), certified
-  $\sigma$-polynomial polar rank $\ge n - 5$ for Welch and Kasami-13, unified
-  $\eta(\psi)$ certificates for exact/approximate MPS, balanced-cut marginals,
-  and approximate/border Gaussian rank (including the fixed-degree $x^7$
-  baseline and uniform order-8 Teichmüller bound $\eta \le (4d-2)^2 2^{-n}$),
+  $\sigma$-polynomial polar rank $\ge n - 5$ for Welch and Kasami-13 (with
+  exact sharpness witnesses attaining $n - 5$), unified $\eta(\psi)$
+  certificates using the exact $4^k$-Pauli purity ceiling for optimal-cut and
+  balanced-cut exact/approximate MPS, marginal trace distance, and
+  approximate/border Gaussian rank (including the fixed-degree $x^7$ baseline
+  and uniform order-8 Teichmüller bound $\eta \le (4d-2)^2 2^{-n}$),
   circulant grid-minor widths $R(\Delta)$, and exact parity-code controls.
 - **Blind recovery, continuation & boundaries (Theorem 4):** the $\mathbb{F}_4$
   trace-zero Laurent witness regression (`A(0) = 7/16`), coherent
@@ -100,12 +102,12 @@ lake build CharacterSumProofs
 lake build CharacterSumProofs.VerifyAxioms
 ```
 
-A clean build completes in ~12 seconds (31 Lake jobs) and audits **1,733
-declarations across 26 modules** with zero `sorry`, `admit`, `axiom`,
-`native_decide`, or `unsafe` usages, depending strictly on the standard Lean
-kernel axioms `[propext, Classical.choice, Quot.sound]`. See Table V of the
-manuscript for the exact mapping between instantiated theorems, algebraic
-identities, and conditional core inequalities.
+A clean build completes in ~13 seconds (31 Lake jobs) and audits **1,743
+imported library declarations across all 26 declaration-bearing modules** with
+zero `sorry`, `admit`, `axiom`, `native_decide`, or `unsafe` usages, depending
+strictly on the standard Lean kernel axioms `[propext, Classical.choice,
+Quot.sound]`. See Table V of the manuscript for the exact mapping between
+instantiated theorems, algebraic identities, and conditional core inequalities.
 
 ## Build the paper
 
@@ -122,11 +124,11 @@ latexmk -pdf -interaction=nonstopmode -halt-on-error folded_carries.tex
 - `folded_carries/` — standalone Python 3.13 + C++17 package (`finite_field.py`,
   `elliptic.py`, `field_fourier.py`, `samplers.py`, `engine.py`,
   `native_kernel.py`, `carry_kernel.cpp`, `recovery.py`, `separation.py`).
-- `verify.py` — single-command deterministic verification suite (`9,553` checks).
+- `verify.py` — single-command deterministic verification suite (`9,776` checks).
 - `benchmarks/` — extended Welch scaling harness ($n \le 61$), archived JSON
   measurements, and `pgfplots` figure generator.
 - `lean/` — zero-dependency Lean 4.32 formalization (`CharacterSumProofs`,
-  `1,733` checked declarations across `26` modules).
+  `1,743` checked imported declarations across `26` modules).
 - `paper/` — REVTeX 4.2 manuscript (`folded_carries.tex`), BibTeX database
   (`refs.bib`), vector figures (`figures/`), PRX Quantum popular summary
   (`popular_summary.txt`), and compiled PDF (`folded_carries.pdf`).
