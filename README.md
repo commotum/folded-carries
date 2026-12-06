@@ -2,9 +2,8 @@
 
 Standalone reproducibility artifact, zero-dependency Lean 4.32 formalization,
 extended benchmark suite, and APS PRX Quantum REVTeX 4.2 manuscript for
-[*Folded 2-Adic Cyclic Carries: Arithmetic-Width Tractability Beyond Curve
-Genus, Pauli-Orbit Resource Separations, and Blind Algebraic
-Recovery*](paper/folded_carries.pdf).
+[*Folded 2-Adic Cyclic Carries: Exact Classical Simulation Beyond Quantum
+Resource Barriers*](paper/folded_carries.pdf).
 
 This repository contains the paper, a zero-dependency Python 3.13 + optional
 C++17 `-O3` implementation of the bidirectional folded-carry evaluator, exact
@@ -29,10 +28,10 @@ python3 verify.py
 A successful run ends with:
 
 ```text
-[PASS] Theorem 1 (folded carries & pullbacks): 7600 exact checks in ...
+[PASS] Theorem 1 (folded carries & pullbacks): 7602 exact checks in ...
 [PASS] Theorem 2 (triple resource separation & controls): 46 exact checks in ...
 [PASS] Theorem 3 (trace-zero, perturbation, perm, global GL): 2130 exact checks in ...
-PASS all: 9776 deterministic checks in ...
+PASS all: 9778 deterministic checks in ...
 ```
 
 Pass `--full` to run the exhaustive $6! = 720$ wire-permutation sweep and full
@@ -124,13 +123,13 @@ latexmk -pdf -interaction=nonstopmode -halt-on-error folded_carries.tex
 - `folded_carries/` — standalone Python 3.13 + C++17 package (`finite_field.py`,
   `elliptic.py`, `field_fourier.py`, `samplers.py`, `engine.py`,
   `native_kernel.py`, `carry_kernel.cpp`, `recovery.py`, `separation.py`).
-- `verify.py` — single-command deterministic verification suite (`9,776` checks).
+- `verify.py` — single-command deterministic verification suite (`9,778` checks).
 - `benchmarks/` — extended Welch scaling harness ($n \le 61$), archived JSON
   measurements, and `pgfplots` figure generator.
 - `lean/` — zero-dependency Lean 4.32 formalization (`CharacterSumProofs`,
   `1,743` checked imported declarations across `26` modules).
 - `paper/` — REVTeX 4.2 manuscript (`folded_carries.tex`), BibTeX database
-  (`refs.bib`), vector figures (`figures/`), archived v1–v3 draft snapshots
+  (`refs.bib`), vector figures (`figures/`), archived v1–v4 draft snapshots
   (`drafts/`), PRX Quantum popular summary (`popular_summary.txt`), and
   compiled PDF (`folded_carries.pdf`).
 - `CITATION.cff` — software and article citation metadata.

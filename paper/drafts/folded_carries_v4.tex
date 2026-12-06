@@ -1,0 +1,838 @@
+\documentclass[
+  aps,
+  prx,
+  reprint,
+  amsmath,
+  amssymb,
+  longbibliography,
+  superscriptaddress
+]{revtex4-2}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsthm}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[colorlinks=true,linkcolor=apsnavy,citecolor=apsnavy,urlcolor=apsnavy]{hyperref}
+
+\definecolor{apsnavy}{HTML}{1B3B6F}
+\definecolor{apscrimson}{HTML}{A62639}
+\definecolor{apsteal}{HTML}{1D7874}
+\definecolor{apsgold}{HTML}{C87D0A}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\GL}{\mathrm{GL}}
+\newcommand{\poly}{\operatorname{poly}}
+\newcommand{\TV}{\operatorname{TV}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\tw}{\operatorname{tw}}
+\newcommand{\wt}{\operatorname{wt}}
+\newcommand{\ket}[1]{|#1\rangle}
+\newcommand{\bra}[1]{\langle #1|}
+\newcommand{\braket}[2]{\langle #1 | #2 \rangle}
+
+\begin{document}
+
+\title{Folded 2-Adic Cyclic Carries:\texorpdfstring{\\}{ }Exact Classical Simulation Beyond Quantum Resource Barriers}
+
+\author{Jacob Peterson}
+\email{peterj29@oregonstate.edu}
+\affiliation{School of Electrical Engineering and Computer Science, Oregon State University, Corvallis, Oregon 97331, USA}
+
+\date{\today}
+
+\begin{abstract}
+Classical simulators for quantum circuits typically fail once entanglement, non-stabilizer magic, and fermionic non-Gaussianity grow simultaneously, while algebraic-geometric algorithms for finite-field exponential sums scale with polynomial degree or curve genus.
+Here we show that \emph{folded $2$-adic cyclic carries} provide an exact classical simulation mechanism governed by base-$2^h$ signed-digit exponent structure rather than curve genus or physical state complexity.
+Folding the Frobenius circle $\Z/n\Z$ onto a $b$-strand twisted cylinder ($n = bh + \delta$) evaluates lifted $2$-adic character sums in deterministic $\poly(n)$ time independent of genus.
+For fixed signed-digit trace presentations, a circulant rigidity theorem equates bounded arithmetic treewidth to radix folding up to per-monomial Frobenius rotations; further reductions yield a halved-precision mod-$4$ evaluator and $1$-bit exact Born sampler for Welch sums and resolve exact Dobbertin Born sampling in at most five expected proposals.
+Through a unified nonidentity Pauli-correlation invariant $\eta(\psi) \le 2^{-cW}$, we prove that Welch, Kasami-13, trilinear/Laurent, and order-$8$ Teichm\"uller circuits simultaneously exhibit exponential stabilizer extent, exponential maximum \emph{physical} matrix-product-state bond dimension in every qubit ordering, and exponential approximate and border fermionic-Gaussian rank in every Jordan--Wigner ordering.
+We further establish blind global-$\GL(W,\F_2)$ recovery of pure trilinear cores via centroid rigidity, coherent marked-gate continuation, and sharp generic cubic and systematic $T$-code boundaries.
+Backed by $1{,}743$ machine-checked Lean~4.32 declarations, our C++17 planner evaluates exact signed Welch amplitudes and Born samples at $n = 61$ ($2.31\times 10^{18}$ field elements, genus $5.37\times 10^8$) in $380\;\mathrm{ms}$ and $145\;\mathrm{ms}$.
+\end{abstract}
+
+\maketitle
+
+% ==========================================================================
+\section{Introduction}
+\label{sec:intro}
+% ==========================================================================
+
+Understanding where classical simulability of quantum circuits ends—and \emph{why}—is a central problem in quantum information science.
+Commuting phase circuits of the form $H^{\otimes W} D H^{\otimes W}$—the canonical Instantaneous Quantum Polynomial-time (IQP) architecture~\cite{BremnerMontanaroShepherd2016,NiVanDenNest2013,Montanaro2017}—distill quantum interference to an exponential sum over $\F_2^W$:
+\begin{equation}
+  A(y) = 2^{-W} \sum_{x \in \F_2^W} D(x)\, (-1)^{\langle x, y \rangle},
+  \label{eq:amp-def}
+\end{equation}
+where $D(x) \in \{e^{i\pi k/4}\}_{k=0}^7$ is a diagonal arithmetic phase oracle on the $W$-qubit data register (realized directly by $Z$, $S$, $T$, $\mathrm{CZ}$, and $\mathrm{CCZ}$ gates for binary cubic and linear-mod-$8$ phases, and by controlled-phase or uncomputed-ancilla arithmetic for higher-degree order-$8$ Teichm\"uller phases).
+Generic degree-three Boolean phases yield $\#\mathrm{P}$-hard amplitudes and, under standard complexity conjectures, classically intractable Born-rule sampling~\cite{BremnerMontanaroShepherd2016,Montanaro2017}.
+General-purpose classical simulators therefore rely on keeping at least one physical state-representation resource small: stabilizer-decomposition methods scale with stabilizer rank or extent~\cite{BravyiGosset2016,BravyiEtAl2019,QassimPashayanGosset2021,BuKoh2019,CodsiVanDeWetering2025}, tensor-network contractions scale with entanglement/bond dimension, and matchgate or fermionic linear optics simulators scale with fermionic-Gaussian rank~\cite{DiasKoenig2024,ReardonSmithOszmaniecKorzekwa2024,WeiWuLiuLiu2026,ReardonSmith2026}.
+
+This raises a sharp structural question: \emph{can explicit, noiseless quantum circuits evade all three physical representation paradigms simultaneously—exhibiting exponential stabilizer extent, exponential exact and approximate physical MPS bond dimension over every qubit ordering, and exponential approximate and border fermionic-Gaussian rank over every Jordan--Wigner ordering—while remaining exactly amplitude-computable and exactly Born-sampleable in polynomial classical time?}
+Recently, Deger \emph{et~al.}~\cite{DegerEtAl2026} achieved large logical entanglement, magic, and non-Gaussianity by compiling circuits into error-correcting codes that retain an efficient \emph{physical} MPS representation.
+Here we eliminate even the physical MPS loophole through an orthogonal mechanism: \emph{contracting low-width arithmetic constraint networks rather than physical state representations}.
+
+At the heart of this mechanism lies a striking discrepancy in computational number theory.
+For a binary-field trace phase $D(x) = (-1)^{\Tr(a x^d)}$ over $\F_{2^n}$, Eq.~\eqref{eq:amp-def} computes the Walsh transform
+\begin{equation}
+  W_n(a, \beta) = \sum_{x \in \F_{2^n}} (-1)^{\Tr(a x^d + \beta x)},
+  \label{eq:walsh-def}
+\end{equation}
+counting rational points on the Artin--Schreier curve $y^2 + y = a x^d + \beta x$ of genus $g = (d-1)/2$ (for odd $d$).
+Classical $p$-adic cohomology and trace-formula algorithms~\cite{LauderWan2008,Harvey2015} scale polynomially in $d$ (or $g$), hence exponentially in $n$ whenever $d = 2^{\Theta(n)}$.
+Consider the celebrated \emph{Welch exponent} $d = 2^h + 3$ on odd $n = 2h + 1$, whose three-valued spectrum $\{0, \pm 2^{h+1}\}$ was proved by Canteaut, Charpin, and Dobbertin~(2000)~\cite{CanteautCharpinDobbertin2000} and Hollmann and Xiang~(2001)~\cite{HollmannXiang2001}.
+Direct summation has $2^n$ terms and the underlying curve has exponential genus $g = 2^{h-1} + 1$; knowing the spectrum does not determine which value occurs at a given pair $(a, \beta)$.
+
+Our central observation is that algorithmic tractability of Eq.~\eqref{eq:walsh-def} need not be governed by polynomial degree $d$ or curve genus $g$: it can instead be governed by the \emph{base-$B$ signed-digit structure of the exponent}.
+Writing $B = 2^h$ turns the Welch exponent into a two-digit vector $d = 3 + 1\cdot B \leftrightarrow (3, 1)$ in radix $B$.
+On the Frobenius circle $\Z/n\Z$ (Fig.~\ref{fig:folded-geometry}), Welch couples near-antipodal positions $i \leftrightarrow i + h$; folding the circle onto $b = 2$ strands of length $h$ turns every antipodal chord into a local constraint on a twisted cylinder closed by the seam $(c_0, c_1) \mapsto (c_1, 2^\delta c_0)$.
+Lifting the character to the unramified quotient ring $R_L = \Z/(2^L)[X]/(\hat{F}(X))$ and contracting torus moments along this folded carry graph evaluates $W_n(a, \beta)$ \emph{exactly with sign} in deterministic $\poly(n)$ bit operations—and the exact same $(b, h, \delta)$ dynamic program (specified explicitly in Appendix~\ref{app:folded}) immediately subsumes fixed-degree Laurent and order-$8$ Teichm\"uller sums ($b = 1, \delta = 0$), both Niho families ($b = 4, \delta \in \{1, 3\}$), and the Dobbertin exponent ($b = 5, \delta = 0$).
+
+\paragraph*{Relation to recent prior art.}
+Four lines of work frame our exact contributions sharply:
+\begin{enumerate}
+  \item \emph{Cyclic carries and power-function pullbacks.} Hollmann and Xiang~\cite{HollmannXiang2001} used modular cyclic add-with-carry and coupled finite graphs to prove binary-weight bounds (in particular $\max_{A\ne 0}(\wt_2(dA)-\wt_2(A)) = h$ for Welch), establishing $2$-adic spectral \emph{divisibility}. Here we lift that carry structure to $R_L$: for Welch, the weight bound forces characteristic-zero vanishing of all lower lifted moments $M_1 = \dots = M_h = 0$, and contracting the remaining coefficient-dependent moments computes the \emph{exact signed value} or $1$-bit support indicator at any specified input $(a, \beta)$. In parallel, Budaghyan \emph{et~al.}~\cite{BudaghyanEtAl2022} established optimal power-function composition representations $W_d(a, \beta) = \sum_u (-1)^{\Tr(a u^e + \beta u^c)}$ (covering Kasami's quadratic quotient $(2^{3k}+1)/(2^k+1)$, Niho, and Dobbertin's $(q+1)d \equiv 2q^2(q^2+q+1)\pmod{q^5-1}$, while ruling out weight-$2$/weight-$2$ quotients for Welch at $h > 3$) and determined signed Kasami values on a special frequency set. Our folded-carry contraction is complementary: it directly evaluates arbitrary-coefficient lifted sums even where no low-degree quadratic pullback exists (such as Welch) and drives exact Born-rule sampling.
+  \item \emph{Dobbertin Walsh spectrum and sampling.} K\"olsch~\cite{Kolsch2026Dobbertin} resolved the Dobbertin Walsh spectrum via elliptic curves (building on Budaghyan \emph{et~al.}'s pullback), giving pointwise \emph{signed} normalized values $W_n(c, 1) = q^2(\#E_c(\F_q) - q - 1)$ for $c \ne 0, 1$ and $(-1)^{h+1}q^2(q+1)$ for $c = 1$, which already makes elliptic-curve point counting an exact pointwise evaluator. Our $b = 5, \delta = 0$ folded-carry engine supplies an independent, uniform carry evaluator, and isolating the at most four exceptional frequencies $E_a = \{0\} \cup \{\beta : \beta^d = a\}$ turns K\"olsch's regular Hasse bound into an exact fair-bit Dobbertin Born sampler requiring at most $5$ expected proposals (Theorem~\ref{thm:dobbertin}).
+  \item \emph{Simultaneous quantum resource barriers.} Deger \emph{et~al.}~\cite{DegerEtAl2026} achieved large logical entanglement, magic, and non-Gaussianity via code-compiled circuits admitting efficient \emph{physical} MPS representations, while Wei \emph{et~al.}~\cite{WeiWuLiuLiu2026} and Reardon-Smith~\cite{ReardonSmith2026} proved robust exponential lower bounds on fermionic-Gaussian rank. Using a single Pauli-correlation invariant $\eta(\psi)$ (Proposition~\ref{prop:unified-eta}), we prove simultaneous exponential stabilizer extent, exponential maximum \emph{physical} MPS bond dimension in every qubit ordering, and exponential approximate and border fermionic-Gaussian rank in every Jordan--Wigner ordering on efficiently Born-sampleable circuits (Theorem~\ref{thm:separation}), separated from a fixed-degree $\Tr(a x^7)$ baseline and honest parity-code controls.
+  \item \emph{Obfuscated IQP and algebraic boundaries.} Complementing secret-extraction attacks on obfuscated IQP circuits~\cite{KahanamokuMeyer2023,GrossHangleiter2025,BlaserEtAl2026}, Section~\ref{sec:recovery} shows that hidden pure trilinear cores remain deterministically recoverable under arbitrary global $\GL(W,\F_2)$ basis scrambling via centroid rigidity $\mathcal{C}(T) \cong \F_{2^n}$, while proving sharp boundaries for marked-gate continuation, generic cubic trace degree ($2^{(2/3-\varepsilon)n}$), and systematic square $T$-code concentration.
+\end{enumerate}
+
+Section~\ref{sec:folded} develops the folded-carry evaluator (Theorem~\ref{thm:folded}, explicit recurrence in Appendix~\ref{app:folded}), its circulant rigidity classification (Proposition~\ref{prop:rigidity}), the Welch mod-$4$ and $1$-bit reductions (Corollary~\ref{cor:welch}), and the exact Dobbertin Born sampler (Theorem~\ref{thm:dobbertin}).
+Section~\ref{sec:separation} establishes the unified Pauli-correlation framework (Proposition~\ref{prop:unified-eta}), the fixed-$x^7$ baseline, and family-specific separations and controls (Theorem~\ref{thm:separation}, Table~\ref{tab:controls}).
+Section~\ref{sec:recovery} covers blind recovery, continuation, and sharp boundaries (Theorem~\ref{thm:recovery}); Section~\ref{sec:benchmarks} reports our bidirectional C++17 Welch benchmarks through $n = 61$ ($2.31\times 10^{18}$ field elements, genus $5.37\times 10^8$) and matched $87$-fixture comparisons; and Section~\ref{sec:lean} gives a transparent coverage map of our $1{,}743$-declaration Lean~4.32 library.
+
+% ==========================================================================
+\section{Arithmetic Width, Folded Carries, and Exact Born Samplers}
+\label{sec:folded}
+% ==========================================================================
+
+\begin{figure*}[t]
+  \centering
+  \resizebox{\textwidth}{!}{\input{figures/fig_folded_geometry.tex}}
+  \caption{Geometric mechanism of folded $2$-adic cyclic carries.
+  (a)~On the unfolded Frobenius circle $\Z/n\Z$ ($n=2h+1$, shown for $n=9, h=4$), the Welch exponent $d = 2^h + 3$ creates long-range antipodal chords $i \leftrightarrow i + h$, producing an Artin--Schreier curve of exponential genus $g = 2^{h-1}+1$.
+  (b)~Folding the circle modulo $h$ onto $b=2$ parallel strands plus the $\delta=1$ tail bit makes every antipodal coupling local within a single slot $s \in \{0,\dots,h-1\}$, closing across the twisted seam $(c_0,c_1) \mapsto (c_1, 2^\delta c_0)$ forced by $M = 2^n - 1$.
+  (c)~The same $(b, h, \delta)$ closure law classifies all bounded-treewidth signed-digit trace presentations on $\Z/n\Z$ up to Frobenius rotations (Proposition~\ref{prop:rigidity}), unifying fixed-degree Laurent/Teichm\"uller ($b=1$), Welch ($b=2$), Niho ($b=4$), and Dobbertin ($b=5$).}
+  \label{fig:folded-geometry}
+\end{figure*}
+
+\subsection{Circuit convention and trace-dual coordinates}
+
+A width-$W$ binary word $x \in [0, 2^W)$ encodes wire $0$ in its least significant bit.
+For a monic irreducible $F(X) \in \F_2[X]$ of degree $n$, identify $\F_{2^n} \cong \F_2[X]/(F(X))$ in the polynomial basis $e_i = X^i$ ($0 \le i < n$), with invertible symmetric trace Gram matrix $G_{ij} = \Tr(e_i e_j)$.
+Physical linear characters match field trace characters via $(-1)^{\langle x, y \rangle} = (-1)^{\Tr(\beta x)}$ for $\beta = G^{-1} y \in \F_{2^n}$ (essential whenever $n$ is even or $F$ is non-self-dual).
+For character order $m \in \{2, 4, 8\}$ and $\zeta_m = e^{2\pi i / m}$, all amplitudes are computed exactly in the rational basis $(1, \zeta_8, \zeta_8^2, \zeta_8^3)$ of $\Q(\zeta_8)$.
+
+\subsection{Folded cyclic carries and inevitability of the twisted seam}
+
+Four conceptually distinct mathematical operations drive our exact amplitude evaluator:
+(1)~\emph{$2$-adic truncation} replaces the cyclotomic phase $\zeta_m^T$ by a degree-$O(n)$ binomial polynomial modulo $2^p$;
+(2)~\emph{torus orthogonality} replaces summation over $2^n - 1$ nonzero field elements by the integer divisibility constraint $M \mid E$ where $M = 2^n - 1$;
+(3)~\emph{cyclic carries} localize global divisibility into bit-by-bit arithmetic recurrences; and
+(4)~\emph{folding} embeds those carry constraints onto a bounded-width twisted cylinder.
+
+Let $n = bh + \delta$ ($b, h \ge 1$, $\delta \ge 0$), $B = 2^h$, and $M = 2^n - 1 = B^b 2^\delta - 1$.
+For a signed exponent vector $E = (E_0, \dots, E_{b-1}) \in \Z^b$ with $\operatorname{radix}_B(E) = \sum_{j=0}^{b-1} B^j E_j$, a sequence $c = (c_0, \dots, c_b) \in \Z^{b+1}$ is a \emph{folded $(B, 2^\delta)$-cyclic carry path} if
+\begin{equation}
+  E_j + c_j = B c_{j+1} \quad (0 \le j < b)
+  \qquad\text{and}\qquad
+  c_b = 2^\delta c_0.
+  \label{eq:folded-carry-eq}
+\end{equation}
+The twisted seam $c_b = 2^\delta c_0$ is not an arbitrary ansatz—it is forced directly by the torus order $M = B^b 2^\delta - 1$.
+Indeed, multiplying $E_j + c_j = B c_{j+1}$ by $B^j$ and summing telescopes all intermediate carries to $\operatorname{radix}_B(E) = B^b c_b - c_0$.
+Imposing divisibility $\operatorname{radix}_B(E) = M c_0 = (B^b 2^\delta - 1) c_0$ immediately yields $B^b c_b - c_0 = B^b 2^\delta c_0 - c_0$, hence uniquely $c_b = 2^\delta c_0$.
+
+\begin{theorem}[Folded 2-adic cyclic-carry tractability]
+  \label{thm:folded}
+  Let $b, h \ge 1$, $\delta \ge 0$, $n = bh + \delta$, $B = 2^h$, and $M = 2^n - 1$.
+  \begin{enumerate}
+    \item \textbf{Unique signed carry closure (Lean~4 verified).} For every $E \in \Z^b$, $M \mid \operatorname{radix}_B(E)$ holds if and only if there exists a \emph{unique} folded carry path $c \in \Z^{b+1}$ satisfying Eq.~\eqref{eq:folded-carry-eq}, with origin $c_0 = \operatorname{radix}_B(E) / M$.
+    \item \textbf{Exact lifted evaluation.} Let $S = \{s^{(1)}, \dots, s^{(t)}\} \subset \Z^b$ be $t$ signed stencils of $\ell_1$-norm $\|s^{(r)}\|_1 \le C$, defining exponents $d_r = \sum_{j=0}^{b-1} s^{(r)}_j B^j \pmod M$, let $\mu_1, \dots, \mu_t \in \Z$ be integer multipliers (reducible modulo $m$), and let $m \in \{2, 4, 8\}$ with bound $1 \le U \le M$ on each $\Z[\zeta_8]$-coordinate of the punctured sum (the case $U = 0$ returns $0$ directly)
+    \begin{equation}
+      \Sigma^*(a_1, \dots, a_t) = \sum_{x \in \F_{2^n}^\times} \zeta_m^{\sum_{r=1}^t \mu_r \Tr_L(\hat{a}_r \hat{x}^{d_r})},
+      \label{eq:teich-sum}
+    \end{equation}
+    where $\hat{a}_r, \hat{x}$ are Teichm\"uller lifts in $R_L = \Z/(2^L)[X]/(\hat{F}(X))$, $p = \lfloor \log_2(2U)\rfloor + 1$, $J = (m/2)p - 1$, and $L = p + v_2(J!)$.
+    Then expanding $\zeta_m^T = \sum_{j=0}^J \binom{T}{j}(\zeta_m - 1)^j \pmod{2^p}$ and contracting the $h$-layer folded carry automaton evaluates $\Sigma^*$ exactly with sign in deterministic time
+    \begin{equation}
+      O\!\left( \poly(n)\, (1 + 2^\delta C J)^{3b+2} \right)
+    \end{equation}
+    bit operations (plus input reading and forming the $tn$ conjugate terms)—deterministic $\poly(n)$ for any fixed $(b, \delta, t, m, C)$, independent of ordinary degree $\max_r d_r$ and curve genus $g$.
+  \end{enumerate}
+\end{theorem}
+
+The complete proof, including the explicit five-step folded-carry dynamic program and complexity analysis, appears in Appendix~\ref{app:folded}.
+
+\subsection{Circulant rigidity: bounded arithmetic treewidth equals folded carries}
+
+Expanding $d_r \equiv \sum_{s \in I_r} s_{r,s} 2^s \pmod M$ and introducing multiplicity variables $k_{r,i}$ ($0 \le i < n$) yields the cyclic-carry incidence factor graph $G_n$ on $\Z/n\Z$ with local constraints $e_j = \sum_{r,i} k_{r,i} s_{r,j-i}$ and $e_j + c_j = 2 c_{j+1}$ ($c_n = c_0$).
+At first sight, bounded treewidth $\tw(G_n) \le w$ looks strictly more general than $(b,h,\delta)$ radix folding, since tree-decomposition dynamic programming (using integer binomial-convolution merges $\binom{u_1+u_2}{u_1}$ and $L = p + v_2(J!)$ guard bits, noting that divided-power denominators $1/k_{r,i}!$ do not exist in $R_L$) evaluates any bounded-treewidth carry graph in $n^{O(w+1)}$ time.
+Surprisingly, Frobenius shift symmetry makes the two conditions \emph{equivalent} for the occurrences in a specified trace presentation over $\F_{2^n}$:
+
+\begin{proposition}[Circulant rigidity theorem]
+  \label{prop:rigidity}
+  Fix a signed-digit presentation $d_r \equiv \sum_{s \in I_r} s_{r,s} 2^s \pmod M$ ($1 \le r \le t$) of Eq.~\eqref{eq:teich-sum} with bounded support $|I_r|$ and digit magnitudes $|s_{r,s}| \le C$, and let $G_n$ be its cyclic-carry incidence factor graph on $\Z/n\Z$.
+  For every pairwise digit offset $\Delta \equiv s - s' \pmod n$ between occurrences within any monomial $d_r$, define the period lattice $\Lambda_\Delta = \{(u, v) \in \Z^2 : u + v\Delta \equiv 0 \pmod n\}$ and its $\ell_\infty$ minimum
+  \begin{equation}
+    R(\Delta) = \min_{(u,v) \in \Lambda_\Delta \setminus \{(0,0)\}} \max(|u|, |v|).
+  \end{equation}
+  Then:
+  \begin{enumerate}
+    \item $\operatorname{Circ}(n; 1, \Delta)$ is a graph minor of $G_n$, and for $R = R(\Delta) \ge 2$ the map $(i, j) \mapsto (i + j\Delta) \bmod n$ embeds the $R \times R$ square grid $P_R \square P_R$ injectively as a subgraph of $\operatorname{Circ}(n; 1, \Delta)$ (Lean~4 verified: \texttt{circulant\_grid\_minor\_injective}). Consequently, $\tw(G_n) \ge \max_\Delta R(\Delta)$.
+    \item Conversely, if $\tw(G_n) \le w$, then setting $b = \operatorname{lcm}(\{v\})$ over witnessing denominators $1 \le v \le w$ (taking $b = 1$ if empty, and handling all $n < \operatorname{lcm}(1,\dots,w)$ at $b = 1, h = n$ with a $w$-dependent digit bound) and writing $n = bh + \delta$ ($0 \le \delta < b$), an independent Frobenius rotation $\mathrm{Frob}^{(D_r - \alpha_r)\bmod n}$ applied to both $d_r$ and its coefficient $a_r$ inside the trace expresses the presentation as bounded-norm integral radix-$2^h$ stencils of Theorem~\ref{thm:folded}.
+    \item In the reverse direction, any bounded-norm $(b, h, \delta)$ folded presentation with $\|s^{(r)}\|_1 \le C$ yields a cyclic-carry incidence graph of treewidth $\tw(G_n) = O(b(1 + \delta + \log(C + 1)) + \delta)$—hence $O(b)$ for fixed $(C, \delta)$, independent of $t$.
+  \end{enumerate}
+\end{proposition}
+
+\begin{proof}
+(1)~In the incidence graph $G_n$, contract each site's connected factor/variable branch set into a single vertex $e_j$, retain the two selected incidences $(e_{i+s}, e_{i+s'})$ of each multiplicity vertex $k_{r,i}$, and suppress degree-$2$ vertices to obtain $\operatorname{Circ}(n; 1, \Delta)$ as a minor. On $\{0,\dots,R-1\}^2$, any collision $i_1 + j_1\Delta \equiv i_2 + j_2\Delta \pmod n$ puts $(i_1-i_2, j_1-j_2) \in \Lambda_\Delta$ with $\ell_\infty$-norm $< R$, forcing $(i_1, j_1) = (i_2, j_2)$. For $R \ge 2$, $\Delta \not\equiv 0, \pm 1 \pmod n$, so $+1$ and $+\Delta$ steps form a simple $P_R \square P_R$ subgraph of treewidth $R$; minor monotonicity gives $\tw(G_n) \ge R(\Delta)$.
+(2)~Handle all $n < \operatorname{lcm}(1, \dots, w)$ directly via $b = 1, h = n$ with a $w$-dependent digit bound. Otherwise $n \ge \operatorname{lcm}(1, \dots, w) \ge w$; fix an anchor $\alpha_r \in I_r$ per monomial and take $0 \le \Delta < n$ with $\Delta \equiv s - \alpha_r \pmod n$. Since $R(\Delta) \le w < n$, a witnessing nonzero $(u, v) \in \Lambda_\Delta$ satisfies $1 \le |v| \le w$; flipping signs gives $v\Delta + u = kn$ with $1 \le v \le w$ and $0 \le k \le v$. Putting $b = \operatorname{lcm}(\{v\}) \le n$ ($b = 1$ if empty) and $n = bh + \delta$ ($h \ge 1$) yields
+\begin{equation}
+  \Delta = m_\Delta h + r_\Delta,
+  \qquad
+  m_\Delta = \frac{kb}{v},
+  \qquad
+  r_\Delta = \frac{k\delta - u}{v} \in \Z,
+\end{equation}
+with $|r_\Delta| \le b + w$. Whenever $m_\Delta = b$, replace $(m_\Delta, r_\Delta)$ by $(0, r_\Delta - \delta)$ (subtracting $n$) before setting $D_r = \max(0, -\min_\Delta r_\Delta) = O_{b,w}(1)$. Applying $\mathrm{Frob}^{(D_r - \alpha_r)\bmod n}$ to both $d_r$ and $a_r$ inside $\Tr_L(\hat{a}_r \hat{x}^{d_r}) = \Tr_L(\hat{a}_r^{2^{(D_r-\alpha_r)\bmod n}}\hat{x}^{2^{(D_r-\alpha_r)\bmod n}d_r})$ turns every occurrence into an integral bounded-magnitude digit $2^{r_\Delta + D_r} B^{m_\Delta}$ of Theorem~\ref{thm:folded}.
+(3)~Given a folded stencil with $\|s^{(r)}\|_1 \le C$, each digit's binary expansion shifts its bit index by at most $L_C = \lceil\log_2(C+1)\rceil$ around its strand multiple $j h$. Folding onto the $b$ strands places every incidence of a multiplicity vertex $k_{r,i}$ within a cyclic window of $W_0 = O(1 + \delta + L_C)$ slots (including seam wraparound). Sweeping a bag of $W_0$ consecutive slots across all $b$ strands while retaining the seam window and $\delta$ tail vertices in every bag, and attaching each $k_{r,i}$ in a separate leaf bag containing its incident sites, yields a tree decomposition of width $O(b(1 + \delta + \log(C + 1)) + \delta)$ independent of $t$.
+\end{proof}
+
+Both qualifications in Proposition~\ref{prop:rigidity} are mathematically necessary: redundant presentations of the same exponent can inflate treewidth arbitrarily (e.g., $d = 1 + 2\cdot 2^k - 2^{k+1} = 1$ at $k = \lfloor\sqrt n\rfloor$), and absolute Frobenius position is invisible to pairwise offsets (e.g., $d_n = 1 + 2^{n-1}$ or $3\cdot 2^{\lfloor\sqrt n\rfloor}$ has adjacent digits and bounded treewidth, becoming a bounded stencil only after multiplying by $2$ or $2^{-\lfloor\sqrt n\rfloor}$ inside the trace).
+Proposition~\ref{prop:rigidity} accounts for the folded strand counts of Welch ($b = 2$), Niho ($b = 4$), and Dobbertin ($b = 5$)—noting that $R(\Delta)$ depends on the presentation and offset (e.g., binary Welch at $n = 21$ has offset $9$ with $R(9) = 3$)—as well as generic rational-rotation families ($e_r = (p_r/q)n + O(1)$, e.g., $d = 2^h + 5, 2^h + 7$), while proving that $\sqrt{n}$-scale jumps (such as Kasami at $k = \lfloor\sqrt{n}\rfloor$, where $R(k) = k$ exactly) have unbounded carry treewidth in their native presentation.
+It also highlights two key avenues beyond $(b, h, \delta)$ folding:
+(i)~\emph{multiplicative torus pullbacks} $x = u^c$ with $\gcd(c, M) = 1$, studied systematically as power-function compositions by Budaghyan \emph{et~al.}~\cite{BudaghyanEtAl2022}, which yield tractability whenever $(c, cd \bmod M)$ admits a joint folded presentation or jointly Boolean-quadratic pulled-back phase (e.g., inverse Welch $(2^h+3)^{-1}$, odd-$n$ coprime Kasami at $k = \lfloor\sqrt{n}\rfloor$ whose pullback $c = 2^k + 1$ yields quadratic exponents $2^k + 1$ and $2^{3k} + 1$, whereas Gold is directly quadratic; note that dense unsigned quotients such as $(2^h+3)(2^h+1)^{-1} \equiv 5 - 4\cdot 2^h \pmod{2^{2h+1}-1}$, also verified in \texttt{verify.py}, already admit a $b = 2$ signed stencil $(5, -4)$); and
+(ii)~\emph{non-circulant / multivariate} sums whose interaction graphs break cyclic Frobenius symmetry.
+
+\subsection{Welch constant-slack collapse and zero-slack Born sampling}
+
+Generic folded-carry bounds predict $O(\poly(n)\, n^{3b+2})$ complexity, yet Welch exhibits a far stronger collapse driven by the interaction between $2$-adic valuation and carry floors:
+
+\begin{corollary}[Welch constant-slack evaluation and 1-bit sampler]
+  \label{cor:welch}
+  For every odd integer $n = 2h + 1 \ge 5$, every monic irreducible binary modulus of degree $n$, every nonzero $a \in \F_{2^n}^\times$, and every $\beta \in \F_{2^n}$, let $M_k$ be the $k$-th lifted torus moment of $T(x) = \Tr_L(\hat{a}\hat{x}^{2^h+3} + \hat{\beta}\hat{x})$.
+  \begin{enumerate}
+    \item \textbf{Vanishing lower moments.} Every nontrivial closing carry path has degree $k \ge h + 1$, so $M_1 = \dots = M_h = 0$ in the characteristic-zero Teichm\"uller lift and at every finite $2$-adic precision $L$.
+    \item \textbf{2-term mod-4 exact sign formula.} With halved guard precision $L_{\mathrm{sign}} = 2 + v_2((h+2)!) \le h + 3$, the exact signed value $W_n(a,\beta) \in \{0, \pm 2^{h+1}\}$ is uniquely determined modulo $4$ by
+    \begin{align}
+      \frac{W_n(a,\beta)}{2^{h+1}} &\equiv (-1)^{h+1}\!\left[\frac{M_{h+1}}{(h+1)!}\right. \nonumber \\
+      &\quad\left.-\, 2\,\frac{M_{h+2} - \binom{h+2}{2} M_{h+1}}{(h+2)!}\right] \pmod{4}.
+      \label{eq:welch-mod4}
+    \end{align}
+    \item \textbf{1-bit zero-slack exact Born sampler.} Membership in the AB support ($W_n(a,\beta) \ne 0$) reduces to a single parity bit at degree $J = h + 1$ and precision $L_{\mathrm{sup}} = 1 + v_2((h+1)!)$:
+    \begin{equation}
+      W_n(a,\beta) \ne 0 \;\Longleftrightarrow\; \frac{M_{h+1}}{(h+1)!} \equiv 1 \pmod{2}.
+      \label{eq:welch-1bit}
+    \end{equation}
+  \end{enumerate}
+\end{corollary}
+
+\begin{proof}
+(1)~Any nonzero closing monomial of degree $k = \sum a_i + \sum b_i$ satisfies $(2^h+3)A + B \equiv 0 \pmod{2^n-1}$ for $A \equiv \sum a_i 2^i$, $B \equiv \sum b_i 2^i \pmod{2^n-1}$. If $A \equiv B \equiv 0 \pmod{2^n-1}$ then cyclic binary carrying forces $k \ge \wt_2(2^n-1) = 2h+1 > h+1$; otherwise subadditivity of binary weight and the Canteaut--Charpin--Dobbertin / Hollmann--Xiang weight bound~\cite{CanteautCharpinDobbertin2000,HollmannXiang2001} give $k \ge \wt_2(A) + \wt_2(B) \ge h + 1$.
+(2)~Hence $\sum_{x\in\F_{2^n}^\times}\binom{T(x)}{j} = 0$ for $1 \le j \le h$ in the Teichm\"uller lift. Since $1 + M_0 = 2^{2h+1} \equiv 0 \pmod{2^{h+3}}$ ($h \ge 2$) and $s(h+2,h+1) = -\binom{h+2}{2}$, expanding $W_n(a,\beta) = 1 + \sum_{j=0}^{h+2}(-2)^j \sum_x \binom{T(x)}{j} \pmod{2^{h+3}}$ and dividing by $2^{h+1}$ yields Eq.~\eqref{eq:welch-mod4} (using $L_{\mathrm{sign}} = 2 + v_2((h+2)!)$ guard bits).
+(3)~Reducing Eq.~\eqref{eq:welch-mod4} modulo $2$ gives Eq.~\eqref{eq:welch-1bit}, which tests the uniform size-$2^{n-1}$ AB support in geometric expectation $2$ proposals.
+\end{proof}
+
+Empirically, at every tested odd $17 \le n \le 61$, the planner retained $39$ signed starts ($J = h+2$) and $19$ support starts ($J = h+1$), and the signed live carry-edge count increased by $3{,}822$ on each measured four-degree step from $31 \to 35$ through $55 \to 59$ and by $3{,}839$ from $33 \to 37$ through $57 \to 61$ (Sec.~\ref{sec:benchmarks}).
+Proving these finite-range recurrences asymptotically remains open (and does not affect Theorem~\ref{thm:folded}'s polynomial-time bound), whereas the $64$-bit arithmetic ceiling $L_{\mathrm{sign}} \le 64$ through odd $n \le 123$ follows unconditionally from $2 + v_2((h+2)!) \le h + 3$.
+
+\subsection{Exact Dobbertin Born sampling via exceptional frequencies}
+
+\begin{table*}[t]
+  \centering
+  \caption{Uniform catalog of exact character-sum families in \texttt{folded-carries}. Folded-carry families use Theorem~\ref{thm:folded} (with Welch accelerated by Corollary~\ref{cor:welch} and Dobbertin sampled via Theorem~\ref{thm:dobbertin}); Gold is directly quadratic and odd-$n$ coprime Kasami uses the quadratic pullback $x = u^{2^k+1}$ ($O(n^3)$ bit operations); single- and two-center Kloosterman sums use Schoof's algorithm~\cite{Schoof1985} (with outer bridge rejection costing $\|b\|_1^2$ expected proposals for normalized bridge Walsh coefficients $b_j$).}
+  \label{tab:families}
+  \footnotesize
+  \begin{ruledtabular}
+  \begin{tabular}{lcccccc}
+    Family & Degree $n$ & $(b,\delta)$ & Signed stencil(s) & Curve genus / structure & Amplitude & Exact Born sampler \\
+    \hline
+    Fixed Laurent / Teich. & $n$ & $(1,0)$ & $(d),(1),(-1)$ & Fixed $d \in \{1,3,7,11,13\}$ & $\poly(n)$ & Cond.\ / cyclotomic rej. \\
+    Fixed cubic $x^7$ (baseline) & $n \ge 5$ & $(1,0)$ & $(7),(1)$ & Genus $3$ (deriv.\ genus $2$) & $\poly(n)$ & Weil uniform ($\mathbb{E} \le 36$) \\
+    \textbf{Welch} ($d = 2^h{+}3$) & $2h{+}1$ & $(2,1)$ & $(3,1)$ & $g = 2^{h-1}+1$ (exp.) & $\poly(n)$ (mod-4) & Zero-slack 1-bit ($\mathbb{E} = 2$) \\
+    \textbf{Niho~1} & $4h{+}1$ & $(4,1)$ & $(-1,1,1,0)$ & Exponential genus & $\poly(n)$ & AB uniform ($\mathbb{E} = 2$) \\
+    \textbf{Niho~2} & $4h{+}3$ & $(4,3)$ & $(-1,0,2,4)$ & Exponential genus & $\poly(n)$ & AB uniform ($\mathbb{E} = 2$) \\
+    \textbf{Dobbertin}~\cite{Dobbertin2001,Kolsch2026Dobbertin} & $5h$ & $(5,0)$ & $(-1,1,1,1,1)$ & Exponential genus & $\poly(n)$ & Exceptional mix ($\mathbb{E} \le 5$) \\
+    Gold / Kasami (odd) & $n$ & quad./pb & $x = u^{2^k+1}$ & Quadratic / pullback & $O(n^3)$ & Affine / AB ($\gcd{=}1$) \\
+    Single- / two-center & $n$, $(n_1,n_2)$ & Schoof & $\Tr(z\sum u_i v_i)$ & Elliptic curves $E_b$ & $\poly(W)$ & Hasse ($\mathbb{E}{\le}8$; $\|b\|_1^2$) \\
+  \end{tabular}
+  \end{ruledtabular}
+\end{table*}
+
+For the Dobbertin APN exponent $d = q^4 + q^3 + q^2 + q - 1$ over $\F_{q^5}$ ($q = 2^h$, $N = q^5 = 2^n$), K\"olsch~\cite{Kolsch2026Dobbertin} determined the complete Walsh spectrum and pointwise signed normalized values via elliptic curves: after normalizing $\beta \ne 0$ via $W_n(a,\beta) = W_n(a\beta^{-d}, 1)$, the ordinary coefficients equal $q^2(\#E_c(\F_q) - q - 1)$ and obey the Hasse bound $|W_n(c,1)| \le 2 q^{5/2} = 2\sqrt{N}$ whenever $c \ne 0, 1$, whereas at $c = 1$ the peak reaches $W_n(1,1) = (-1)^{h+1}q^2(q+1)$ (making elliptic-curve point counting an alternative exact pointwise evaluator alongside our $b = 5$ carry engine).
+A uniform global envelope shared across all $a$ (or worst-case over $a$, e.g., when $a$ is a $d$-th power) therefore suffers an exponential envelope ratio $q^4(q+1)^2 / q^5 = \Theta(q)$ (absent for even $h$ and noncube $a$).
+Isolating the exceptional frequencies resolves exact sampling completely:
+
+\begin{theorem}[Exact Dobbertin Born sampling]
+  \label{thm:dobbertin}
+  Let $n = 5h$ ($h \ge 1$), $q = 2^h$, $N = 2^n$, $d = q^4 + q^3 + q^2 + q - 1$, and $a \in \F_{2^n}^\times$.
+  Assume K\"olsch's spectral bound~\cite{Kolsch2026Dobbertin} that $|W_n(c, 1)| \le 2\sqrt{N}$ for every $c \in \F_{2^n}^\times \setminus \{1\}$.
+  Define the exceptional set
+  \begin{equation}
+    E_a = \{0\} \cup \{\beta \in \F_{2^n}^\times : \beta^d = a\}.
+  \end{equation}
+  Then $|E_a| \le 4$, $E_a$ is computable deterministically in $\poly(n)$ bit operations, and combining $E_a$ with the $b = 5, \delta = 0$ folded-carry evaluator yields an exact fair-bit Born sampler requiring at most $5$ proposals in expectation (with deterministic $\TV \le 2^{-B}$ hard cutoff).
+\end{theorem}
+
+\begin{proof}
+Set $R = 1 + q + q^2 + q^3 + q^4$, so $N - 1 = (q - 1)R$ and $d = R - 2$. Since $R$ is odd, $\gcd(d, R) = 1$, and $d \equiv 3 \pmod{q - 1}$, whence $g := \gcd(d, N - 1) = \gcd(3, q - 1) \le 3$ (Lean~4 verified: \texttt{dobbertin\_gcd\_eq}).
+Using extended Euclid $ud + v(N - 1) = g$, every solution of $\beta^d = a$ satisfies $\beta^g = a^u$; for $g = 1$ this gives $\beta = a^u$ directly, and for $g = 3$ testing whether $(a^u)^{(N-1)/3} = 1$ and applying deterministic trace splitting $\gcd(X^3 + a^u, \Tr(e_k X) \bmod (X^3 + a^u))$ across basis elements $e_k = X^k$ ($0 \le k < n$) recovers all roots in $\poly(n)$ time, filtered by $\beta^d = a$. Thus $|E_a| \le 4$.
+
+Let $E_a^{\mathrm{phys}} = \{G\beta : \beta \in E_a\}$ and $p(y) = W_n(a, G^{-1}y)^2 / N^2$.
+For every $y \notin E_a^{\mathrm{phys}}$, $\beta = G^{-1}y \ne 0$ and $a\beta^{-d} \ne 1$, so $p(y) \le 4/N$.
+Define the disjoint unnormalized envelope $Q_0(y) = p(y)$ for $y \in E_a^{\mathrm{phys}}$ and $Q_0(y) = 4/N$ for $y \notin E_a^{\mathrm{phys}}$.
+Its total mass is $C = \sum_y Q_0(y) = p(E_a^{\mathrm{phys}}) + 4(1 - |E_a|/N) \le 5$.
+Drawing from $Q = Q_0 / C$ (precomputing exact integer weights $W_y^2$ on the $\le 4$ exceptional points) accepts immediately on positive-mass points of $E_a^{\mathrm{phys}}$ and accepts regular proposals with pure dyadic probability $W_y^2 / (4N)$, yielding joint acceptance mass $p(y)/C$ everywhere and integrated acceptance probability $1/C \ge 1/5$ (Lean~4 verified: \texttt{dobbertin\_disjoint\_rejection\_law}).
+(Equivalently, our implementation draws regular proposals uniformly on $\F_2^n$ and discards hits in $E_a^{\mathrm{phys}}$, giving unnormalized mass $C_{\mathrm{impl}} = 4 + p(E_a^{\mathrm{phys}}) \le 5$ and the identical exact Born law; padding the exact integer ticket total $m_{\mathrm{tot}} \le 5N^2$ to the next power of two $\le 8N^2$ gives single-attempt success probability $\ge 1/8$, certifying $\TV \le (7/8)^{6B} < 2^{-B}$ in $6B$ bounded-cost attempts—each using at most three random-word calls and $4n + 5$ fair bits—via \texttt{FoldedPower.sample\_tv}.)
+\end{proof}
+
+We verified Theorem~\ref{thm:dobbertin} exhaustively across all $d$-th power cosets (covering every admissible $(a, \beta)$ pair) at $n = 5, 10, 15, 20$ ($1{,}099{,}510{,}579{,}200 \approx 1.10\times 10^{12}$ pairs at $n = 20$) with zero violations of $W^2 \le 4N$ outside $E_a$, and implemented the exact sampler in \texttt{folded\_carries/engine.py}.
+Table~\ref{tab:families} summarizes the complete catalog.
+
+% ==========================================================================
+\section{Pauli-Orbit Complexity and Simultaneous Resource Separations}
+\label{sec:separation}
+% ==========================================================================
+
+Rather than treating stabilizer magic, MPS entanglement, and fermionic non-Gaussianity as three separate obstructions, we show that all three follow from a single Pauli-orbit invariant.
+
+\subsection{Unified Pauli-correlation separation theorem}
+
+For any normalized $W$-qubit pure state $\ket{\psi}$, define its maximum squared nonidentity Pauli correlation
+\begin{equation}
+  \eta(\psi) = \max_{P \in \mathcal{P}_W \setminus \{I\}} |\bra{\psi} P \ket{\psi}|^2,
+  \label{eq:eta-def}
+\end{equation}
+where $\mathcal{P}_W = \{I, X, Y, Z\}^{\otimes W}$.
+Recall the stabilizer fidelity $F_{\mathrm{stab}}(\psi) = \max_{\ket{\phi}\in\mathrm{STAB}} |\braket{\phi}{\psi}|^2$, stabilizer extent $\xi(\psi) = \min\{\|c\|_1^2 : \ket{\psi} = \sum_j c_j\ket{\phi_j}\} \ge 1/F_{\mathrm{stab}}(\psi)$~\cite{BravyiEtAl2019}, $\varepsilon$-approximate physical MPS bond dimension $\chi_{\mathrm{MPS},\varepsilon}(\psi)$ (the \emph{maximum} bond dimension along a qubit ordering, minimized over all $W!$ orderings), and $\delta$-approximate (and border) fermionic-Gaussian rank $r_\delta(\psi)$ (minimized over all $W!$ Jordan--Wigner orderings)~\cite{DiasKoenig2024,WeiWuLiuLiu2026,ReardonSmith2026}.
+
+\begin{proposition}[Unified Pauli-correlation resource separation]
+  \label{prop:unified-eta}
+  Let $\ket{\psi}$ be a $W$-qubit pure state with $\eta(\psi) \le \eta \in [0, 1]$. Then:
+  \begin{enumerate}
+    \item \textbf{Clifford and $\GL(W,\F_2)$ invariance.} For every Clifford unitary $C$ (in particular, every CNOT/SWAP coordinate scramble $M \in \GL(W, \F_2)$ and $H^{\otimes W}$), $\eta(C\psi) = \eta(\psi)$, so all uniform bounds below are Clifford-invariant (even though individual cut Schmidt ranks may vary).
+    \item \textbf{Stabilizer fidelity and extent.} Every pure stabilizer state $\ket{\phi}$ satisfies (Lean~4: \texttt{pauli\_correlation\_fidelity\_sum})
+    \begin{equation}
+      F_{\mathrm{stab}}(\psi) \le 2^{-W} + (1 - 2^{-W})\sqrt{\eta},
+      \qquad
+      \xi(\psi) \ge \frac{1}{F_{\mathrm{stab}}(\psi)}.
+    \end{equation}
+    \item \textbf{Exact and approximate MPS bond dimension and marginal proximity.} Every $k$-qubit subsystem $A$ ($d_A = 2^k$, carrying $4^k - 1$ nonidentity local Paulis) has reduced purity (Lean~4: \texttt{pauli\_subsystem\_purity\_bound})
+    \begin{equation}
+      \Tr(\rho_A^2) \le U_k := (1 - \eta)2^{-k} + \eta\, 2^k = 2^{-k} + (2^k - 2^{-k})\eta,
+      \label{eq:purity-exact}
+    \end{equation}
+    and trace-norm distance to the maximally mixed state
+    \begin{equation}
+      \left\|\rho_A - \frac{I}{2^k}\right\|_1 \le \min\!\Big\{2(1 - 2^{-k}),\, \sqrt{(4^k - 1)\eta}\Big\}.
+      \label{eq:marginal-l1}
+    \end{equation}
+    Every Schmidt-rank-$s$ approximation $\ket{\tilde\psi}$ across $A|A^c$ with $\|\ket{\psi}-\ket{\tilde\psi}\|_2 \le \varepsilon < 1$ obeys (Lean~4: \texttt{approx\_mps\_schmidt\_lower\_bound}, \texttt{pauli\_approx\_mps\_lower\_bound})
+    \begin{equation}
+      s \ge \left\lceil \frac{(1 - \varepsilon^2)^2}{\min(1, U_k)} \right\rceil.
+      \label{eq:approx-mps}
+    \end{equation}
+    For $0 < \eta < 1$, $U_k$ is minimized over $1 \le k \le \lfloor W/2 \rfloor$ at the nearest integer $k^*$ to $\frac{1}{2}\log_2((1-\eta)/\eta)$ clipped to $[1, \lfloor W/2 \rfloor]$.
+    \item \textbf{Approximate and border fermionic-Gaussian rank.} In every Jordan--Wigner ordering and for every Majorana degree $p \le W/2$ with $M = B_p(2W) = \sum_{j=0}^p \binom{2W}{j}$, every $\delta$-approximate (or border) $r$-term Gaussian superposition ($\delta < 1$) obeys (Lean~4: \texttt{approx\_gaussian\_rank\_lower\_bound}, \texttt{majorana\_half\_ball\_ratio})
+    \begin{equation}
+      r_\delta(\psi) \ge \frac{(1 - \delta^2)^2\, B_p(2W)}{B_p(W)\,\big(1 + (B_p(2W) - 1)\,\eta\big)}.
+      \label{eq:gauss-rank-lb}
+    \end{equation}
+  \end{enumerate}
+  In particular, whenever $\eta(\psi_W) \le 2^{-cW}$ for any constant $c > 0$ and fixed errors $\varepsilon, \delta \in [0, 1)$, all three resource measures—stabilizer extent, \emph{maximum} $\varepsilon$-approximate physical MPS bond dimension in every qubit ordering (certified by the prefix cut $k^* = \Theta(W)$), and $\delta$-approximate (and border) fermionic-Gaussian rank in every Jordan--Wigner ordering—grow as $2^{\Omega(W)}$; exponentially small trace-norm error $\|\rho_A - I/2^k\|_1 = 2^{-\Omega(W)}$ holds on every cut with $2k + \log_2\eta \le -\Omega(W)$, and exponential Schmidt rank across \emph{every balanced cut} $k = \lfloor W/2\rfloor$ follows automatically whenever $c > 1/2$.
+\end{proposition}
+
+\begin{proof}
+(1)~Clifford conjugation permutes $\mathcal{P}_W \setminus \{I\}$ up to signs.
+(2)~Writing $\ket{\phi}\bra{\phi} = 2^{-W}\sum_{P\in S_\phi} \pm P$ over the size-$2^W$ stabilizer group $S_\phi$ gives $|\braket{\phi}{\psi}|^2 = 2^{-W}(1 + \sum_{P\ne I} \pm\bra{\psi}P\ket{\psi}) \le 2^{-W}(1 + (2^W - 1)\sqrt{\eta})$, covering arbitrary affine supports and $S$/$Y$-phases in one line.
+(3)~Pauli orthogonality on $d_A = 2^k$ qubits has $d_A^2 - 1 = 4^k - 1$ nonidentity local Paulis, so $\Tr(\rho_A^2) = 2^{-k}\sum_{P_A} \langle P_A \otimes I_{A^c}\rangle^2 \le 2^{-k}(1 + (4^k - 1)\eta) = U_k$. Hence $\|\rho_A - I/2^k\|_2^2 = \Tr(\rho_A^2) - 2^{-k} \le (2^k - 2^{-k})\eta$, and Cauchy--Schwarz gives $\|\rho_A - I/2^k\|_1 \le \sqrt{2^k}\|\rho_A - I/2^k\|_2 \le \sqrt{(4^k - 1)\eta}$ (alongside the universal trace-distance bound $2(1 - 2^{-k})$). By Eckart--Young, any rank-$s$ state at distance $\le \varepsilon$ captures squared Schmidt weight $\sum_{i=1}^s \lambda_i \ge 1 - \varepsilon^2$, so $(1-\varepsilon^2)^2 \le s\sum_{i=1}^s \lambda_i^2 \le s\,\Tr(\rho_A^2) \le s\min(1, U_k)$. Since $U_{k+1} - U_k = \eta 2^k - (1-\eta)2^{-k-1}$, $U_k$ is unimodal and minimized at $k^*$; for $\eta \le 2^{-cW}$, $U_{k^*} = O(2^{-\min(c, 1)W/2})$, giving exponential maximum bond dimension along every ordering.
+(4)~Following the Majorana-action matrix framework of Wei \emph{et~al.}~\cite{WeiWuLiuLiu2026}, form $V_p(\psi) = [P_1\ket{\psi}, \dots, P_M\ket{\psi}]$ over the $M = B_p(2W)$ Majorana monomials of degree $\le p$. Any pure Gaussian state has $\rank V_p(g) \le B_p(W)$ (applying $\le p$ Majoranas creates $\le p$ quasiparticles), so any $r$-term superposition $\ket{\tilde\psi}$ (and by closedness of bounded matrix rank, any border-rank-$r$ limit) has $\rank V_p(\tilde\psi) \le r B_p(W)$. Meanwhile the Gram matrix $G = V_p(\psi)^\dagger V_p(\psi)$ satisfies $G_{ii} = 1$ and $|G_{ij}|^2 \le \eta$ ($i \ne j$), so $\Tr(G^2) \le M(1 + (M-1)\eta)$ and $\|V_p(\psi) - V_p(\tilde\psi)\|_F^2 \le M\delta^2$, yielding Eq.~\eqref{eq:gauss-rank-lb} via Cauchy--Schwarz. Since $B_p(2W)/B_p(W) \ge 2^p/(p+1)$ for $2p \le W$, choosing $p = \lfloor \alpha W \rfloor$ with small $\alpha > 0$ drives $M\eta \to 0$ and $r_\delta = 2^{\Omega(W)}$.
+\end{proof}
+
+Notice why the threshold $c > 1/2$ is sharp on the exponential scale for balanced cuts under $\eta$ alone: taking the tensor product of two $m$-qubit copies of the $x^7$ baseline state below gives $\eta_{\mathrm{prod}} \le 16\cdot 2^{-m} = 16\cdot 2^{-W/2}$, yet the balanced $m|m$ cut separating the two copies has Schmidt rank $1$ (while prefix cut $k^* \approx m/2$ still certifies exponential maximum MPS bond dimension in every ordering).
+
+\subsection{Fixed-degree \texorpdfstring{$\Tr(ax^7)$}{Tr(ax7)} baseline versus exponential-genus Welch}
+
+Before instantiating our varying-exponent families, a simple fixed-degree baseline clarifies what is genuinely new.
+Take $f(x) = \Tr(a x^7)$ ($a \ne 0$, $n \ge 5$).
+Since $\wt_2(7) = 3$, $f$ is a cubic phase implemented by $\poly(n)$ $Z/\mathrm{CZ}/\mathrm{CCZ}$ gates; its Walsh transform has amplitude-curve genus $3$, giving $|W_n(a,\beta)| \le 6\sqrt{2^n}$ and exact uniform rejection sampling in $\le 36$ proposals via standard point counting (or Theorem~\ref{thm:folded} at $b = 1$).
+For any shift $u \ne 0$, reducing $(x+u)^7 + x^7$ under $\Tr$ maps $x^6 \mapsto x^3$, $x^4 \mapsto x$, $x^2 \mapsto x$ while leaving the unique degree-$5$ term $\Tr(a u^2 x^5 + c_3 x^3 + c_1 x)$ of derivative genus $2$, so Weil's bound gives $|\bra{\psi}P\ket{\psi}| \le 4\cdot 2^{-n/2}$ and $\eta(\psi) \le 16\cdot 2^{-n}$.
+Substituting directly into $U_{\lfloor n/2 \rfloor}$ in Proposition~\ref{prop:unified-eta} immediately implies all three exponential resource lower bounds (including every balanced cut, since $16\cdot 2^{-n} \le 2^{-cn}$ for any fixed $c < 1$ eventually), and the same holds for any fixed cubic $d = 1 + 2^r + 2^s$ when $n > 2s$.
+Thus, simultaneous triple separation with efficient sampling does \emph{not} by itself require exponential degree; what makes Welch exceptional is preserving all three exponential barriers \emph{and} exact $\poly(n)$ sampling even after the ordinary polynomial degree and curve genus have blown up exponentially.
+
+\subsection{Instantiation across arithmetic families and honest controls}
+
+\begin{theorem}[Simultaneous triple resource separation]
+  \label{thm:separation}
+  Let $\ket{\psi_n} = D_n \ket{+}^{\otimes W}$ (or $H^{\otimes W} D_n \ket{+}^{\otimes W}$) belong to any of the following arithmetic families (all efficiently amplitude-computable and exactly Born-sampleable under the bridge-expansion condition noted below):
+  \begin{enumerate}
+    \item \textbf{Welch ($d = 2^{(n-1)/2} + 3$) and Kasami-13 ($d = 13$, $k = 2$)} on odd $W = n \ge 7$ qubits ($a \ne 0$);
+    \item \textbf{Single-center Kloosterman and fixed-degree Laurent trilinear circuits} $\Tr(a z^d + z\sum_{i=1}^r u_i v_i)$ on $W = (2r+1)n$ qubits (fixed $r \ge 1$, $rn \ge 2$);
+    \item \textbf{Balanced two-center bridged trilinear circuits} on $W = (2r_1+1)n_1 + (2r_2+1)n_2$ qubits ($n_1, n_2 = \Theta(W)$, fixed $r_1, r_2$, arbitrary bridge phase for resource bounds and bridges with an efficiently available $\poly(W)$-term Walsh expansion—e.g., factoring modulo a linear character through a linear-form space of dimension $O(\log W)$—for $\poly(W)$ sampling);
+    \item \textbf{Fixed-degree order-$8$ Teichm\"uller circuits} $\zeta_8^{\Tr_8(\hat{a}\hat{x}^d + \hat{b}\hat{x})}$ for odd $d \in \{1, 3, 7, 11, 13\}$ on $W = n \ge 2\lceil\log_2(4d)\rceil$ qubits ($a \ne 0$, and $b = 0$ when $d = 1$).
+  \end{enumerate}
+  Then each family obeys a uniform Pauli correlation bound $\eta(\psi_n) \le 2^{-\Omega(W)}$ and therefore simultaneously satisfies, for every fixed $\varepsilon, \delta \in [0, 1)$,
+  \begin{align}
+    \xi(\psi_n) &\ge 2^{\Omega(W)}, \label{eq:sep-extent} \\
+    \chi_{\mathrm{MPS},\varepsilon}(\psi_n) &\ge 2^{\Omega(W)} \quad \text{(max bond, every order)}, \label{eq:sep-mps} \\
+    r_\delta(\psi_n) &\ge 2^{\Omega(W)} \quad \text{(every JW order, border)}. \label{eq:sep-gauss}
+  \end{align}
+  Moreover:
+  \begin{itemize}
+    \item For Welch and Kasami-13, every nonzero shift $u$ has alternating third-derivative rank $\ge n - 5$ (sharp: Kasami-13 attains $n - 5$ at $n = 7, 9, 11, 23, 25$), giving $\eta(\psi_n) \le 32\cdot 2^{-n}$. Hence \emph{every balanced cut} $k = \lfloor n/2 \rfloor$ has approximate Schmidt rank $\Omega((1-\varepsilon^2)^2 2^{\lfloor n/2\rfloor})$, while $\|\rho_A - I/2^k\|_1 \le \sqrt{32(4^k - 1)2^{-n}}$ is exponentially small for $k \le (\frac{1}{2} - \alpha)n$.
+    \item For single-center and Laurent states with arbitrary unit center phase, $\eta(\psi_n) \le 2^{-2n}$ (optimal prefix cut $k^* = n$), and a family-specific purity bound $\Tr(\rho_A^2) \le 2^{-k} + 2^{-n} + 2^{k-2rn}$ (Appendix~\ref{app:separation}) preserves exponential approximate Schmidt rank across \emph{every balanced cut} for all fixed $r \ge 1$. Slice-tableau analysis sharpens stabilizer extent to exact equality $F_{\mathrm{stab}} = 2^{-n}$ and $\xi = 2^n$ for all $rn \ge 2$ (with the $3$-qubit $\mathrm{CCZ}$ exception $F_{\mathrm{stab}} = 9/16$, $\xi = 16/9$ at $n = r = 1$ for Clifford-equivalent center phase).
+    \item For two-center bridges, $\eta(\psi_n) \le 2^{-2\min(n_1,n_2)}$ forces exponential maximum MPS bond dimension in every ordering at prefix cut $k^* = \min(n_1,n_2) = \Theta(W)$, whereas an arbitrary bridge cannot force balanced-cut rank (connecting two equal cores by a single $\mathrm{CZ}$ gives Schmidt rank $\le 2$ across the inter-core cut). Defining $C(n,r) = 9/16$ for $n = r = 1$ (Clifford center) and $2^{-n}$ for $rn \ge 2$, $F_{\mathrm{stab}} \le C(n_1, r_1)\, C(n_2, r_2)$ holds unconditionally (giving exact $\xi = 2^{n_1+n_2}$ when $r_1 n_1, r_2 n_2 \ge 2$).
+    \item For order-$8$ Teichm\"uller states, $\eta(\psi_n) \le (4d - 2)^2\, 2^{-n}$ unconditionally with no exceptional directions, giving exponential approximate Schmidt rank across \emph{every balanced cut} for fixed $d$ (and exact equality $\eta = 4\cdot 2^{-n}$ at $d = 1$).
+  \end{itemize}
+\end{theorem}
+
+The full proofs for all four families appear in Appendix~\ref{app:separation}.
+Note why Theorem~\ref{thm:separation}(1) restricts Kasami to $k = 2$ ($d = 13$) while Table~\ref{tab:families} retains general odd-$n$ coprime Kasami ($d_k = 2^{2k}-2^k+1$, $\gcd(k,n)=1$) for evaluation and sampling: since $d_{n-k} \equiv 2^{-2k} d_k \pmod{2^n - 1}$, the reduced binary weight on odd $n$ is $\min(k, n-k) + 1$, so $k \in \{1, n-1\}$ gives quadratic Clifford phases ($\xi = 1$), $k \in \{2, n-2\}$ gives cubic phases equivalent to Kasami-13, and $3 \le k \le n - 3$ is higher than cubic; hence the cubic degree-$6$ $\sigma$-polynomial proof applies specifically to Kasami-13 and Welch.
+
+\begin{remark}[Scope discipline and honest controls]
+  \label{rem:controls}
+  (1)~Exponential stabilizer \emph{extent} $\xi = 2^{\Omega(W)}$ obstructs extent-based / sparsification stabilizer simulators~\cite{BravyiEtAl2019}, but does not imply exponential unrestricted stabilizer \emph{rank} $\chi$, which remains open even for $T^{\otimes n}$.
+  (2)~Exponential approximate MPS bond dimension rules out efficient physical MPS representations (closing the loophole of code-compiled MPS~\cite{DegerEtAl2026}), without ruling out arbitrary non-MPS tensor-network topologies.
+  Table~\ref{tab:controls} isolates four arithmetic families explicitly classified as \emph{controls} rather than simultaneous triple-separation witnesses: \texttt{SquareCode} (defect rank $h$ gives exact $\chi, \xi \le 2^h$ and Schmidt rank $\le 4^h$), \texttt{DualCode} (after stripping Clifford gates, $m$ independent $T$ gates plus $e$ extra parity-$T$ gates satisfy $f^{m+e} \le F_{\mathrm{stab}} \le f^{m-e}$ with $f = \cos^2(\pi/8)$, hence $\xi \ge f^{-(m-e)}$), \texttt{SCode} (Clifford, $\xi = 1$, though nonlocal $S$-parities can carry nontrivial entanglement), and two-digit $GR(8,n)$ quadratics with unit leading coefficient (exponential extent proved in Appendix~\ref{app:separation}, but flat $2^{-2n}$ Born law).
+\end{remark}
+
+\begin{table}[t]
+  \centering
+  \caption{Honest classification of arithmetic families: simultaneous triple-separation witnesses (top) versus controls (bottom). ``bal.'' / ``max'' denote exponential approximate Schmidt rank across every balanced cut / maximum cut along every ordering.}
+  \label{tab:controls}
+  \scriptsize
+  \begin{ruledtabular}
+  \begin{tabular}{lcccc}
+    Family & $\xi$ & $\chi_{\mathrm{MPS},\varepsilon}$ & $r_\delta$ & Born law \\
+    \hline
+    Welch / Kasami-13 & $2^{\Omega(n)}$ & $2^{\Omega(n)}$ (bal.) & $2^{\Omega(n)}$ & AB \\
+    Single-ctr / Laur. & $2^n$ (ex.) & $2^{\Omega(W)}$ (bal.) & $2^{\Omega(W)}$ & Kloost. \\
+    Two-ctr ($r_i n_i{\ge}2$) & $2^{n_1+n_2}$ & $2^{\Omega(W)}$ (max) & $2^{\Omega(W)}$ & Br.\ Kl. \\
+    Order-$8$ Teich. & $2^{\Omega(n)}$ & $2^{\Omega(n)}$ (bal.) & $2^{\Omega(n)}$ & Nontriv. \\
+    Fixed cubic $x^7$ & $2^{\Omega(n)}$ & $2^{\Omega(n)}$ (bal.) & $2^{\Omega(n)}$ & Weil ($g{=}3$) \\
+    \hline
+    $GR(8,n)$ quad. & $2^{\Omega(n)}$ & — & Finite lb & Flat $2^{-2n}$ \\
+    \texttt{SquareCode} & $\le 2^h$ & $\le 4^h$ & $\le 2{\cdot}4^h$ & Control \\
+    \texttt{DualCode} & $\ge f^{-(m-e)}$ & Control & Control & Control \\
+    \texttt{SCode} & $1$ (Cliff.) & Clifford & Control & Clifford \\
+  \end{tabular}
+  \end{ruledtabular}
+\end{table}
+
+% ==========================================================================
+\section{Intrinsic Algebraic Symmetry, Continuation, and Sharp Boundaries}
+\label{sec:recovery}
+% ==========================================================================
+
+By Proposition~\ref{prop:unified-eta}(1), scrambling a phase circuit by an arbitrary invertible linear map $M \in \GL(W, \F_2)$ preserves $\eta(\psi)$—hence all three exponential resource lower bounds—while transforming Fourier amplitudes by $A_M(y) = A(M^{-T}y)$.
+We now show that for pure trilinear field cores, the hidden field is intrinsically encoded in the polarized $3$-tensor and deterministically recoverable, while isolating sharp boundaries for perturbations and generic cubics.
+
+\begin{theorem}[Blind recovery, continuation, and sharp boundaries]
+  \label{thm:recovery}
+  The following recovery, continuation, and boundary theorems hold:
+  \begin{enumerate}
+    \item \textbf{Blind permutation and global $\GL(W,\F_2)$ recovery.}
+    Given only $W$ and a raw list of $Z$, $\mathrm{CZ}$, and $\mathrm{CCZ}$ gates or a reduced degree-$\le 3$ Boolean ANF:
+    \begin{itemize}
+      \item For any pure single-center phase, single-center phase with a fixed nonlinear Laurent twist $d \in \{3, 7, 11, 13\}$ (including trace-zero twists such as $\Tr(z^3)$ over $\F_4$), or two-center bridged phase (whose bridge factors modulo a linear character through a linear-form space of dimension $\le \max(3, \lceil\log_2(W+1)\rceil)$, ensuring a $\poly(W)$ character budget) scrambled by an arbitrary wire permutation $\pi \in S_W$ atop independent internal basis changes within each left and right leaf register (allowing joint mixing of the center coordinates), an equivalent certified field presentation is recovered deterministically in $\poly(W)$ time (plus input gate parsing).
+      \item For any pure trilinear field core $\Tr(z\sum_{i=1}^r u_i v_i)$ scrambled by an arbitrary global $M \in \GL(W, \F_2)$, a deterministic $\poly(W)$ algorithm recovers a certified chart $M_{\mathrm{rec}} \in \GL(W, \F_2)$ matching every ANF coefficient through degree $3$ and every signed Fourier amplitude.
+    \end{itemize}
+    \item \textbf{Coherent marked-gate continuation ($2^{O(k+h)}\poly(W)$ runtime, $L^2 \le M$ expected proposals).}
+    Given any certified Fourier-sampling island of width $W$ with conditional expected-call bound $C$, $\poly(W)$-cost exact amplitudes, and $\poly(W)$ expected base sampling work, injecting $k$ explicitly marked commuting diagonal gates ($t$ $T/T^\dagger$, $s$ $S$, $d$ $\mathrm{CZ}$, $c$ $\mathrm{CCZ}$) plus an efficiently forward/inverse-evaluatable ordered suffix of reversible permutations and $h$ single-qubit Hadamard gates yields exact amplitudes and exact Born sampling across $M = 2^{t+s+2d+3c+h} = 2^{O(k+h)}$ coherent branches $\sum_{j=1}^M b_j U_j\ket{\psi}$ ($\sum_j |b_j|^2 = 1$), in bit-runtime $2^{O(k+h)}\poly(W, |\text{suffix}|)$.
+    Branch-count rejection (implemented in \texttt{PerturbedIsland}) achieves integrated acceptance mass $1/M$ and deterministic $\TV \le 2^{-B}$ in $2(1+M)(2(M-1)+C+2)B$ random-word calls; sampling branch $j$ with probability $|b_j|/L$ where $L = \sum_j |b_j|$ sharpens the expected \emph{proposal count} to $L^2 \le M$ (e.g., $(1+2^{-1/2})^t \approx 1.707^t$ for $T$ and $6.25^c$ for $\mathrm{CCZ}$, while evaluating a proposal sums up to $M$ branches).
+    Conversely, on $W = 2m + 1$ qubits with $D = (-1)^{b(x\cdot y)}$, conjugating a single \emph{internal} Hadamard on bit $b$ yields $D H_b D = (Z_b + X_b(-1)^{x\cdot y})/\sqrt{2}$, whose $X_b$ branch carries $2^{2m}$ nonzero data-register Walsh shifts of magnitude $2^{-m}$ (before the outer $1/\sqrt{2}$ factor).
+    \item \textbf{Sharp boundaries.}
+    (a)~\emph{Typical minimal cubic trace degree:} For a uniformly random homogeneous cubic Boolean function $f$ on $n$ bits and any fixed $\varepsilon > 0$, with probability $1 - 2^{-\Omega_\varepsilon(n^3)}$, every binary identification $\F_2^n \cong \F_{2^n}$ and polynomial trace representation $f(x) = \Tr(P(x))$ requires $\deg(P) \ge 2^{(2/3-\varepsilon)n}$ (matching the universal upper bound $2^{2n/3 + 1}$).
+    (b)~\emph{Systematic random square $T$-code concentration (Lean~4 verified):} For $A \sim \mathrm{Unif}(\F_2^{n\times n})$, the systematic $T$-code sum $S_A^{\mathrm{sys}} = \sum_{x\in\F_2^n}\zeta_8^{\wt(x)+\wt(Ax)}$ obeys $\mathbb{E}[S_A^{\mathrm{sys}}] = 2^n\mu^{2n} + 1 - \mu^n$ and $\operatorname{Var}(S_A^{\mathrm{sys}}) = (2^n - 1)(1 - c^n)$ with $\mu = (1+\zeta_8)/2$, $c = |\mu|^2 = \cos^2(\pi/8)$, forcing $|S_A^{\mathrm{sys}}| \ge \frac{1}{2}\, 2^n c^n \gg 2^{n/2}$ with probability $1 - O((2c^2)^{-n})$.
+  \end{enumerate}
+\end{theorem}
+
+\subsection{Geometric mechanism: centroid rigidity and contraction rank}
+
+\begin{figure}[t]
+  \centering
+  \input{figures/fig_gl_recovery.tex}
+  \caption{Deterministic blind global-$\GL(W,\F_2)$ recovery time for dense scrambled pure trilinear field cores $\Tr(z\sum_{i=1}^r u_i v_i)$ across $W = (2r+1)n \in [3, 28]$. At $W = 28$ ($n=4, r=3$, $1{,}642$ physical $\mathrm{CCZ}$ gates), centroid extraction, field recovery, hyperbolic-pair Witt splitting, and full weight-$\le 3$ M\"obius ANF certification finish in $430\;\mathrm{ms}$.}
+  \label{fig:gl-recovery}
+\end{figure}
+
+Over the hidden field $K = \F_{2^n}$, the physical alternating third polarization $T = \Tr_{K/\F_2}\tau$ of $f(z,u,v) = \Tr(z\sum_{i=1}^r u_i v_i)$ lifts to the exterior $3$-form
+\begin{equation}
+  \tau = \ell \wedge \omega,
+\end{equation}
+where $\ell$ is the center covector and $\omega$ is a nondegenerate symplectic form on the $2r$-dimensional $K$-leaf space $U = \ker\ell$.
+Two intrinsic tensor invariants explain why global $\GL(W,\F_2)$ recovery succeeds deterministically (Appendix~\ref{app:gl}):
+\begin{itemize}
+  \item \emph{Centroid rigidity:} Any binary operator $A \in \mathcal{C}(T)$ satisfying $T(Ax,y,z) = T(x,Ay,z) = T(x,y,Az)$ commutes with every other centroid operator (moving $A,B$ across slots gives $T(ABx,y,z) = T(BAx,y,z)$, and trivial radical forces $AB = BA$). Because $K$-multiplication lies in $\mathcal{C}(T)$, every $A \in \mathcal{C}(T)$ is $K$-linear, preserves $U$, acts on $U$ by a scalar $a I_U$, and vanishes off-diagonally on the center vector—forcing $\mathcal{C}(T) = K$~\cite{BrooksbankMaglioneWilson2020}. (Adding a Laurent twist $\Tr(a z^d)$ with $a \ne 0$ leaves $\mathcal{C}(T) = K$ intact for quadratic $d = 3$ at all $n$, whereas cubic twists $d \in \{7, 11, 13\}$ shatter $\mathcal{C}(T)$ to $\F_2$ for all $n \ge 4$, and at $n = 3, d = 7$ iff $\Tr(a) = 1$, while $n \le 2$ and $n = 3, d \in \{11, 13\}$ reduce to degree $\le 2$ and preserve $K$.)
+  \item \emph{Contraction-rank dichotomy ($r > 1$ vs.\ $r = 1$):} Contracting $\tau = \ell\wedge\omega$ with a nonzero vector $x$ yields the alternating $2$-form $\iota_x \tau$ of $K$-rank
+  \begin{equation}
+    \rank_K(\iota_x \tau) = \begin{cases} 2, & x \in \ker\ell \setminus \{0\}, \\ 2r, & \ell(x) \ne 0. \end{cases}
+  \end{equation}
+  For $r > 1$, these ranks separate the leaf hyperplane $\ker\ell$ intrinsically ($\lambda\wedge\tau = 0$ has $1$-dimensional kernel $K\ell$). At $r = 1$, both ranks equal $2$, explaining geometrically why $r = 1$ requires Berlekamp cubic splitting of the homogeneous cubic $P(x)$ reconstructed from $f(sx) = \Tr(s^3 P(x))$.
+\end{itemize}
+
+Figure~\ref{fig:gl-recovery} reports deterministic recovery timings through $W = 28$ qubits (archived instance: $1{,}642$ physical $\mathrm{CCZ}$ gates certified in $430\;\mathrm{ms}$; the separate seeded instance in \texttt{verify.py} recovers $1{,}604$ $\mathrm{CCZ}$ gates in $\approx 416\;\mathrm{ms}$).
+In marked-gate continuation, weighted Cauchy--Schwarz $|A(y)|^2 \le L \sum_j |b_j| |A_j(y)|^2$ (Lean~4: \texttt{l1\_weighted\_perturbation\_envelope}, \texttt{l1\_envelope\_le\_branch\_count}) improves the proposal envelope from $M$ to $L^2 \le M$; as witnessed by our Lean counterexample \texttt{cancelling\_branches}, exact integrated acceptance mass $1/M$ (or $1/L^2$) strictly requires normalization of the \emph{combined output on the input state} (global isometry is sufficient, not necessary), not merely individual branch normalization.
+
+\subsection{Why the generic cubic trace degree is \texorpdfstring{$2/3$}{2/3} and what \texorpdfstring{$T$}{T}-code concentration shows}
+
+For Theorem~\ref{thm:recovery}(3a), a homogeneous cubic monomial over $\F_{2^n}$ has exponent $d = 2^i + 2^j + 2^k$ whose three cyclic gaps $g_1 + g_2 + g_3 = n$ satisfy $\max(g_1,g_2,g_3) \ge n/3$; Frobenius-rotating to avoid the largest gap fits every cubic monomial inside a span $\le 2n/3$, giving the universal upper bound $\deg(P) \le 2^{2n/3 + 1}$.
+Conversely, homogeneous binary cubics project bijectively onto the quotient of degree-$\le 3$ Boolean functions modulo degree-$\le 2$, on which every invertible binary basis change acts bijectively, preserving uniformity of the cubic coordinates in every basis.
+Restricting to \emph{non-equilateral} triples whose three gaps lie within $\varepsilon n$ of $n/3$ gives $\Theta_\varepsilon(n^2)$ distinct cyclotomic cosets of full orbit size $n$ (avoiding the single size-$n/3$ equilateral orbit when $3 \mid n$), contributing $\Theta_\varepsilon(n^3)$ independent binary coordinates in this cubic quotient~\cite{Carlet2021}.
+Excluding all such orbits leaves a $2^{-\Omega_\varepsilon(n^3)}$ fraction per basis, which survives a union bound over all $|\GL(n,\F_2)| < 2^{n^2}$ bases.
+(This lower bound rules out low-degree \emph{polynomial trace} reductions over $\F_{2^n}$, not arbitrary rational or non-trace algorithms.)
+
+For Theorem~\ref{thm:recovery}(3b) (Appendix~\ref{app:boundary}), note an instructive scientific distinction: for the \emph{parity-only} code $S_A = \sum_x \zeta_8^{\wt(Ax)}$, any invertible $A$ gives $S_A = (1+\zeta_8)^n$ deterministically and its Born distribution is trivially sampleable as $y = A^T z$ from product single-qubit $T$ samples (and in $2^{O(k)}\poly(n)$ at nullity $k$).
+Thus, violating Weil-type square-root cancellation does \emph{not} by itself imply classical sampling hardness—it rules out a bounded-conductor cancellation mechanism, while the systematic code $S_A^{\mathrm{sys}}$ formalized in \texttt{Moments.lean}/\texttt{Concentration.lean} exhibits strong concentration of the zero-frequency sum over $1 - O((2c^2)^{-n})$ of all matrices.
+
+% ==========================================================================
+\section{Extended Welch Scaling (\texorpdfstring{$n \le 61$}{n <= 61}) and Matched Benchmarks}
+\label{sec:benchmarks}
+% ==========================================================================
+
+\begin{figure*}[t]
+  \centering
+  \input{figures/fig_welch_scaling.tex}
+  \caption{Empirical demonstration of the Welch constant-slack folded-carry regime through $n = 61$ (generic $a = 3$, $d = 2^{(n-1)/2}+3$, single-threaded AMD Ryzen Threadripper 2950X, C++17 \texttt{-O3}).
+  (a)~Wall-clock time (ms) vs.\ $n \in [5, 61]$. Through $n = 31$ ($2.15\times 10^9$ elements), the benchmarked target output in every row matches zero-RAM streaming C++17 \texttt{-O3} direct summation bit-for-bit; for $n \ge 33$, AB-spectrum membership, $W_n(a,0)=0$, and multiplicative covariance $W_n(ac^d, c\beta) = W_n(a, \beta)$ are checked as consistency tests while direct summation is extrapolated strictly at $4\times$ per $+2$ qubits (dashed). Single-query and zero-slack Born-sample crossovers occur at $n = 21$; end-to-end \emph{setup + query} crosses over at $n = 27$ ($197\;\mathrm{ms}$ vs.\ $456\;\mathrm{ms}$). At $n = 61$ ($2.31\times 10^{18}$ elements), a signed query takes $380\;\mathrm{ms}$ and an exact zero-slack Born sample takes $145\;\mathrm{ms}$ vs.\ $\sim 244\;\mathrm{yr}$ extrapolated direct C++17.
+  (b)~Measured live carry edges ($60 \to 44{,}380$ for signed $J=h+2$; $12 \to 6{,}059$ for zero-slack $J=h+1$) grow approximately linearly across the tested range (constant increments $+3{,}822$ from $31\to 35$ through $55\to 59$ and $+3{,}839$ from $33\to 37$ through $57\to 61$), diverging from curve genus $5.37\times 10^8$ and field size $2.31\times 10^{18}$ by $4$ to $14$ orders of magnitude.}
+  \label{fig:welch-scaling}
+\end{figure*}
+
+All timings were measured single-threaded on an AMD Ryzen Threadripper 2950X (CPython~3.13.5, \texttt{c++ -std=c++17 -O3}, \texttt{OPENBLAS\_NUM\_THREADS=1}).
+Cold setup, warm/single queries, zero-slack Born sampling, measured direct oracle ($n \le 31$), and extrapolated direct times ($n > 31$) are reported separately throughout.
+
+\subsection{Welch polynomial-regime scaling through \texorpdfstring{$n = 61$}{n = 61}}
+
+Replacing uninformed forward graph planning (which explored $3.5\times 10^7$ forward edges at $n=31$ to retain $15{,}186$) with a two-stage C++17 \emph{bidirectional single-vector bucket planner}—running backward single-vector Dijkstra from the target carry under exact overflow-free signed forward bounds, then emitting only guaranteed-live edges—together with Corollary~\ref{cor:welch}'s $2$-term mod-$4$ evaluator and $1$-bit zero-slack ($J = h+1$) sampler cuts $n = 41$ cold setup by $24\times$ ($28.5\;\mathrm{s} \to 1.19\;\mathrm{s}$) and extends exact execution to $n = 61$.
+
+Figure~\ref{fig:welch-scaling} and Table~\ref{tab:welch-scaling} document three crossovers on generic Welch ($a = 3$):
+\begin{enumerate}
+  \item \textbf{Single-query and Born-sample crossover ($n = 21$):} $4.34\;\mathrm{ms}$ signed query and $4.82\;\mathrm{ms}$ median complete zero-slack Born sample vs.\ $7.76\;\mathrm{ms}$ for a single direct C++17 summation.
+  \item \textbf{End-to-end setup + query crossover ($n = 27$):} Cold setup plus exact signed query finishes in $196.6\;\mathrm{ms}$ vs.\ $456.5\;\mathrm{ms}$ for a single direct C++17 summation ($2.3\times$ faster including graph planning).
+  \item \textbf{Oracle ceiling ($n = 31$, $2.15\times 10^9$ elements):} Cold setup + query takes $385.7\;\mathrm{ms}$ vs.\ $7.18\;\mathrm{s}$ direct ($18.6\times$ faster end-to-end; $14.4\;\mathrm{ms}$ per query $= 498\times$ faster; $17.7\;\mathrm{ms}$ per exact Born sample), matching the exact signed Walsh integer $-65{,}536$ at physical word $y = 5$ (trace coordinate $\beta = G^{-1}y = \texttt{0x20000003}$ for modulus \texttt{0x80000009}) bit-for-bit.
+\end{enumerate}
+Continuing through $n = 61$ ($2.31 \times 10^{18}$ field elements, $d = 1{,}073{,}741{,}827$, curve genus $g = 536{,}870{,}913$), signed live edges empirically exhibit constant four-degree increments of $+3{,}822$ from $31 \to 35$ through $55 \to 59$ and $+3{,}839$ from $33 \to 37$ through $57 \to 61$, reaching only $44{,}380$ signed edges ($L = 33$ bits) and $6{,}059$ zero-slack edges ($L = 27$ bits): cold setup takes $6.02\;\mathrm{s}$, exact signed queries take $380\;\mathrm{ms}$ ($160\;\mathrm{ms}$ scalar $a = 1$), and exact zero-slack Born samples take $145\;\mathrm{ms}$ median ($98.1\;\mathrm{ms}$ scalar), passing $W_n(a,0)=0$, AB-spectrum, and multiplicative covariance consistency checks—where streaming C++17 brute force requires $\sim 244\;\mathrm{yr}$ per amplitude.
+
+\begin{table*}[t]
+  \centering
+  \caption{Selected rows from the extended Welch scaling sweep (generic $a = 3$, $58$ total rows in \texttt{benchmarks/welch\_scaling.json}). Through $n = 31$, the benchmarked target output in each row matches streaming zero-RAM C++17 \texttt{-O3} direct summation bit-for-bit; for $n \ge 33$, outputs pass AB-spectrum, $W_n(a,0)=0$, and multiplicative covariance consistency checks. ``Edges'' lists signed ($J=h+2$) / zero-slack ($J=h+1$) live carry edges; ``Samp.\ p50'' uses the $1$-bit zero-slack sampler (times in ms).}
+  \label{tab:welch-scaling}
+  \scriptsize
+  \begin{ruledtabular}
+  \begin{tabular}{rrrrrrrrrr}
+    $n$ & Exponent $d$ & Genus $g$ & Field size $2^n$ & Edges ($h{+}2 / h{+}1$) & Setup & Query & Setup+Q & Samp.\ p50 & Direct C++17 \\
+    \hline
+    15 & $131$ & $65$ & $3.28\times 10^{4}$ & $2{,}721 / 400$ & $22.9$ & $1.96$ & $24.9$ & $1.87$ & $0.33$ \\
+    \textbf{21} & $\mathbf{1{,}027}$ & $\mathbf{513}$ & $\mathbf{2.10\times 10^{6}}$ & $\mathbf{6{,}625 / 963}$ & $\mathbf{78.5}$ & $\mathbf{4.34}$ & $\mathbf{82.9}$ & $\mathbf{4.82}$ & $\mathbf{7.76}$ \\
+    25 & $4{,}099$ & $2{,}049$ & $3.36\times 10^{7}$ & $9{,}926 / 1{,}363$ & $140.6$ & $7.64$ & $148.2$ & $13.1$ & $112.8$ \\
+    \textbf{27} & $\mathbf{8{,}195}$ & $\mathbf{4{,}097}$ & $\mathbf{1.34\times 10^{8}}$ & $\mathbf{11{,}424 / 1{,}636}$ & $\mathbf{187.4}$ & $\mathbf{9.15}$ & $\mathbf{196.6}$ & $\mathbf{14.7}$ & $\mathbf{456.5}$ \\
+    \textbf{31} & $\mathbf{32{,}771}$ & $\mathbf{16{,}385}$ & $\mathbf{2.15\times 10^{9}}$ & $\mathbf{15{,}186 / 2{,}051}$ & $\mathbf{371.3}$ & $\mathbf{14.4}$ & $\mathbf{385.7}$ & $\mathbf{17.7}$ & $\mathbf{7{,}178}$ \\
+    41 & $1{,}048{,}579$ & $524{,}289$ & $2.20\times 10^{12}$ & $25{,}185 / 3{,}469$ & $1{,}195$ & $33.4$ & $1{,}228$ & $87.6$ & — \\
+    51 & $3.36\times 10^{7}$ & $1.68\times 10^{7}$ & $2.25\times 10^{15}$ & $34{,}296 / 4{,}641$ & $3{,}004$ & $188.0$ & $3{,}192$ & $110.7$ & — \\
+    \textbf{61} & $\mathbf{1.07\times 10^{9}}$ & $\mathbf{5.37\times 10^{8}}$ & $\mathbf{2.31\times 10^{18}}$ & $\mathbf{44{,}380 / 6{,}059}$ & $\mathbf{6{,}024}$ & $\mathbf{380.2}$ & $\mathbf{6{,}404}$ & $\mathbf{145.3}$ & — \\
+  \end{tabular}
+  \end{ruledtabular}
+\end{table*}
+
+\subsection{Matched head-to-head simulator benchmarks}
+
+We also evaluated $87$ matched physical circuit fixtures ($1{,}021$ backend records, $259$ executed simulator amplitudes, with the $8$ highlighted representative fixtures and $W = 28$ recovery timing archived in \texttt{benchmarks/matched\_summary.json}) comparing our arithmetic engine against direct summation, pure-Gauss cubic elimination, six-leg magic-cat stabilizer decompositions~\cite{QassimPashayanGosset2021}, Pin-Gaussian / Pfaffian decompositions, and greedy tensor-network contraction (Table~\ref{tab:matched}):
+(i)~on \texttt{Kasami-59-a3-k2} ($W = 59$, $113{,}645$ raw / $17{,}105$ fused $T$ gates, Pin term count $2^{998}\cdot 3^{16235}$), exact amplitudes take $28.7\;\mathrm{ms}$ and exact Born samples take $1.37\;\mathrm{ms}$ median while all general-purpose baselines hit branch, memory, or planning caps;
+(ii)~exact signed evaluations matched dense Walsh--Hadamard transforms across $45{,}638$ physical outputs spanning Welch, Gold, general Kasami, Niho~1 ($n = 5, 9, 13$), Niho~2 ($n = 7, 11$), and Dobbertin ($n = 5, 10$);
+(iii)~honest crossovers remain visible on three-stencil \texttt{Laurent} cold queries ($n \le 23$) and full-table enumeration at $n \le 11$ where dense FWHT outperforms $2^n$ point evaluations.
+
+\begin{table*}[t]
+  \centering
+  \caption{Matched physical head-to-head benchmark highlights across representative fixtures (times in ms; B: branch cap $>16{,}000$ terms or $>256$ Pin states; M: tensor intermediate $>2^{18}$ entries; P: $4\;\mathrm{s}$ planning cap; G: gate cap; —: exceeds $2^{23}$ direct cap or $80\;\mathrm{s}$ sample cap).}
+  \label{tab:matched}
+  \footnotesize
+  \begin{ruledtabular}
+  \begin{tabular}{lrrrrrrrrr}
+    Fixture & $W$ & $T_{\mathrm{raw}} / T_{\mathrm{fused}}$ & Arith.\ cold & Arith.\ samp & Direct cold & Pure-Gauss & Magic-Cat & Pin & Tensor \\
+    \hline
+    \texttt{Welch-23-a3} & $23$ & $6{,}055 / 999$ & $38.0$ & $36.8$ & $51.2$ & B & B & B & M \\
+    \texttt{Welch-23-a1} & $23$ & $5{,}978 / 972$ & $4.57$ & $30.7$ & $52.7$ & B & B & B & M \\
+    \texttt{Teich8-23-a1} & $23$ & $2{,}994 / 576$ & $12.2$ & $2{,}901$ & $50.6$ & B & B & B & M \\
+    \texttt{Teich8-23-a3} & $23$ & $5{,}004 / 834$ & $352$ & $7{,}931$ & $56.3$ & B & B & B & M \\
+    \texttt{Laurent-23-a1-r1} & $69$ & $12{,}131 / 2{,}565$ & $147$ & — & $63.4$ & P & B & B & M \\
+    \texttt{Kasami-59-a3-k2} & $59$ & $113{,}645 / 17{,}105$ & $28.7$ & $1.37$ & — & P & B & B & G \\
+    \texttt{Center-8-a1-r3} & $56$ & $5{,}943 / 1{,}203$ & $5.83$ & $142$ & $0.59$ & $3{,}911$ & B & B & $456$ \\
+    \texttt{SquareCode-60-a1} (ctrl) & $60$ & $40 / 40$ & $0.159$ & $1.04$ & — & $692$ & B & B & $7.25$ \\
+  \end{tabular}
+  \end{ruledtabular}
+\end{table*}
+
+% ==========================================================================
+\section{Machine-Checked Formalization in Lean~4}
+\label{sec:lean}
+% ==========================================================================
+
+Our zero-dependency Lean~4.32.0 library (\texttt{lean/CharacterSumProofs}) compiles cleanly from scratch in $\sim 13\;\mathrm{s}$ ($31$ Lake jobs) and passes an isolated transitive axiom audit (\texttt{CharacterSumProofs.VerifyAxioms}) explicitly verifying presence and axioms across all \textbf{26 declaration-bearing library modules (1,743 imported declarations)} with zero \texttt{sorry}, \texttt{admit}, \texttt{axiom}, \texttt{native\_decide}, or \texttt{unsafe} usages and kernel dependencies strictly limited to \texttt{[propext, Classical.choice, Quot.sound]}.
+
+Because a proof assistant verifies only the exact proposition supplied to it, Table~\ref{tab:lean} explicitly separates three coverage tiers:
+(i)~\emph{Exact algebraic / instantiated theorems}, which establish the stated algebraic claim directly on the target family (unique generalized folded carries, $2$-adic cyclotomic truncation, Dobbertin $\gcd \le 3$, Boolean $3$-qubit $\mathrm{CCZ}$ exact fidelity $9/16$ and extent $16/9$, systematic random $T$-code Chebyshev concentration with constant $40$, and explicit counterexamples);
+(ii)~\emph{Conditional core inequalities and mixed state theorems}, which machine-check the exact analytical/combinatorial and tableau inequalities (e.g., \texttt{pauli\_subsystem\_purity\_bound}, \texttt{pauli\_approx\_mps\_lower\_bound}, \texttt{approx\_gaussian\_rank\_lower\_bound}, \texttt{pauli\_correlation\_fidelity\_sum}, \texttt{circulant\_grid\_minor\_injective}, \texttt{dobbertin\_disjoint\_rejection\_law}, and the Welch/Kasami-13 degree-$6$ $\sigma$-polynomial polar-rank and single-/two-center slice bounds given explicit field/chart or tableau records) while the physical Majorana-orbit construction, graph-minor treewidth monotonicity, and K\"olsch/KHC external curve bounds are supplied in prose; and
+(iii)~\emph{Prose complexity bounds}, covering runtime accounting, global-$\GL$ recovery, and the $2/3$ trace-degree bound.
+
+Formalization directly caught and pinned down two subtle hypotheses with explicit counterexamples: \texttt{unnormalized\_leaf\_counterexample} (dropping $\chi(f(0))$ fails when $f(0) \ne 0$) and \texttt{cancelling\_branches} (branch normalization alone does not force $1/M$ acceptance mass without combined-output normalization on the input state).
+
+\begin{table*}[t]
+  \centering
+  \caption{Transparent coverage map of the zero-dependency Lean~4.32 library (\texttt{lean/CharacterSumProofs}, $1{,}743$ checked imported library declarations across all $26$ declaration-bearing modules, axioms strictly \texttt{[propext, Classical.choice, Quot.sound]}).}
+  \label{tab:lean}
+  \scriptsize
+  \begin{ruledtabular}
+  \begin{tabular}{p{4.5cm}rlp{10.2cm}}
+    Module group & Decls & Tier & Machine-checked content \\
+    \hline
+    \texttt{CyclicCarry}, \texttt{Cyclotomic} & $285$ & Exact alg. & Order-$2,4,8$ $2$-adic truncation, cyclotomic ring, Welch folded carries \\
+    \texttt{Separation.FoldedAndPerturb} & $56$ & Exact / cond. & \texttt{generalized\_folded\_carry\_iff}, conditional marked-gate $1/M$ rejection \\
+    \texttt{Separation.RigidityAndUnification} & $54$ & Exact / cond. & Grid-map inj., Dobbertin $\gcd{\le}3$/rej., $4^k$-Pauli purity/MPS, $L^2{\le}M$, \texttt{cancelling\_branches} \\
+    \texttt{Separation.CenterExtent/*} & $221$ & Mixed & Exact $9/16$ $\mathrm{CCZ}$, slice-tableau $F_{\mathrm{stab}} = 2^{-n}$ ($rn\ge 2$) \& two-center product ceiling \\
+    \texttt{Separation.UnaryExtent/*} & $334$ & Alg.\ / cond. & Degree-$6$ $\sigma$-poly roots, rank $\ge n{-}5$, chart-conditional Welch/Kasami-13 fidelity \& extent \\
+    \texttt{Separation.GaussianRank} & $32$ & Conditional & Approx.\ Gaussian-rank lb, Majorana half-ball ratio, Schmidt--purity bound \\
+    \texttt{Separation.ParityControls} & $58$ & Mixed & \texttt{SquareCode} phase/fibers \& cost, product-$T$ \& extra-parity recurrence bounds \\
+    \texttt{KasamiAndField}, \texttt{ParityCodes} & $181$ & Exact / cond. & Leaf elimination + counterexample, $GR(8,n)$ flatness, Markov $\TV \le 2^{-B}$ cutoff \\
+    \texttt{Boundaries}, \texttt{Concentration}, \texttt{Moments} & $263$ & Instantiated & Systematic random $T$-code ($S_A^{\mathrm{sys}}$) Chebyshev bound, scalar cubic gap \\
+    Core (\texttt{Finite}, \texttt{Bridge}, \texttt{ExtentCore}, \texttt{Coordinates}, \texttt{Separation.Characters}) & $259$ & Foundational & Finite binary sums, character orthogonality, Cauchy--Schwarz, complex inequalities \\
+  \end{tabular}
+  \end{ruledtabular}
+\end{table*}
+
+% ==========================================================================
+\section{Discussion and Open Problems}
+\label{sec:discussion}
+% ==========================================================================
+
+Classical simulability is governed not solely by physical quantum-state representation complexity, but by the width of alternative mathematical representations of interference amplitudes.
+An arithmetic constraint graph can have constant width—and for Welch, empirically linear live-edge growth through $n = 61$—even when the physical state's stabilizer extent, maximum approximate MPS bond dimension across every qubit ordering, and approximate border fermionic-Gaussian rank all grow exponentially.
+Four open questions naturally remain:
+\begin{enumerate}
+  \item \emph{Stabilizer rank versus extent:} Do Welch, Kasami-13, or Kloosterman states also admit super-polynomial lower bounds on exact or approximate stabilizer \emph{rank} $\chi_\delta$?
+  \item \emph{Asymptotic Welch edge count and native high-strand acceleration:} Can the empirical constant-difference Welch live-edge recurrences ($39$/$19$ starts, $+3{,}822$/$+3{,}839$ edges per $+4$ qubits) be proved asymptotically, and can bidirectional bucket planning be adapted to Niho ($b = 4$) and Dobbertin ($b = 5$) to reach $n \ge 25$ natively?
+  \item \emph{Pullbacks and non-circulant arithmetic networks:} Which additional cryptographically or physically relevant phases collapse to low arithmetic width via multiplicative pullbacks $x = u^c$ or multivariate bounded-treewidth carry graphs?
+  \item \emph{Perturbation threshold:} Where precisely does the transition from $2^{O(k+h)}\poly(W)$ marked-gate continuation to average-case IQP hardness occur as $k$ scales with $W$?
+\end{enumerate}
+
+% ==========================================================================
+\begin{acknowledgments}
+The author thanks the developers of Lean~4 for an offline-capable proof kernel that made zero-dependency verification practical.
+\emph{AI usage disclosure:} In accordance with APS author guidelines, large language models (OpenAI Codex / GPT and Google Gemini / Antigravity) were used extensively as research, coding, formalization, mathematical-audit, and manuscript-drafting assistants under the author's direction. All mathematical claims were independently verified by the author, core algebraic and separation results were machine-checked in Lean~4.32, and all numerical tables and figures were generated by deterministic standalone execution.
+\end{acknowledgments}
+
+\section*{Data and Code Availability}
+The complete standalone reproducibility artifact—comprising the zero-dependency Python~3.13 + C++17 library (\texttt{folded\_carries}), the deterministic verifier (\texttt{python3 verify.py}, $9{,}778$ checks), the extended Welch scaling harness through $n = 61$ and archived JSON datasets (\texttt{benchmarks/}), and the zero-dependency Lean~4.32 formalization (\texttt{lean/}, $1{,}743$ checked imported declarations across $26$ modules)—is publicly archived in the \texttt{folded-carries} repository~\cite{PetersonFoldedCarries2026}.
+
+% ==========================================================================
+\appendix
+
+\section{Proof of Theorem~\ref{thm:folded} (Folded 2-Adic Cyclic Carries)}
+\label{app:folded}
+
+\begin{proof}[Proof of Part~1]
+Write $B = 2^h$, $T = 2^\delta$, and $M = 2^{bh+\delta} - 1 = B^b T - 1 > 0$.
+If $c = (c_0, \dots, c_b) \in \Z^{b+1}$ satisfies $E_i + c_i = B c_{i+1}$ ($0 \le i < b$) and $c_b = T c_0$, multiplying by $B^i$ and summing telescopes:
+\begin{equation}
+  c_0 + \sum_{i=0}^{b-1} B^i E_i = \sum_{i=0}^{b-1} B^i (E_i + c_i) - \sum_{i=1}^{b-1} B^i c_i = B^b c_b.
+\end{equation}
+Substituting $c_b = T c_0$ gives $\operatorname{radix}_B(E) = (B^b T - 1) c_0 = M c_0$, uniquely fixing $c_0 = \operatorname{radix}_B(E)/M$ and inductively $c_{i+1} = (E_i + c_i)/B$.
+Conversely, if $\operatorname{radix}_B(E) = Ma$, setting $c_b = Ta$ and $c_i = B c_{i+1} - E_i$ ($i = b-1, \dots, 0$) defines integral carries telescoping to $c_0 + \operatorname{radix}_B(E) = B^b T a = a + \operatorname{radix}_B(E)$, so $c_0 = a$ and $c_b = T c_0$ (formalized in \texttt{generalized\_folded\_carry\_iff}).
+\end{proof}
+
+\begin{proof}[Proof of Part~2]
+Let $R_L = \Z/(2^L)[X]/(\hat{F}(X))$ for any monic lift $\hat{F}(X) \in \Z/(2^L)[X]$ of the irreducible polynomial $F(X)$ (the implementation uses the monic $0/1$ lift, an isomorphic unramified presentation), and let $\omega(x) \in R_L$ be the unique Teichm\"uller representative determined by $\omega(x) \equiv x \pmod 2$ and $\omega(x)^{2^n} = \omega(x)$.
+In $\Z[\zeta_m]$ ($m \in \{2, 4, 8\}$), $(2) = (\zeta_m - 1)^{m/2}$ has ramification index $e = m/2$, so $(\zeta_m - 1)^j \in 2^p \Z[\zeta_m]$ for $j \ge (m/2)p = J + 1$.
+For any integer $T \ge 0$, $\zeta_m^T = \sum_{j=0}^J \binom{T}{j}(\zeta_m - 1)^j \pmod{2^p}$ determines $\Sigma^*$ uniquely via centered residues modulo $2^p > 2U$.
+
+Expanding $\binom{T}{j} = (j!)^{-1}\sum_{k=0}^j s(j,k) T^k$ (first-kind Stirling numbers $s(j,k) \in \Z$) reduces evaluation to the torus power moments
+\begin{equation}
+  M_k = \sum_{x \in \F_{2^n}^\times} \left( \sum_{r=1}^t \mu_r \sum_{i=0}^{n-1} \omega(a_r)^{2^i} \omega(x)^{2^i d_r} \right)^k \pmod{2^L},
+\end{equation}
+where $L = p + v_2(J!)$ supplies exact guard bits for shifting out $2^{v_2(j!)}$ and inverting $j!/2^{v_2(j!)}$ modulo $2^p$.
+
+Put $H = 2^\delta C$, $D = H J$, $K = 1 + D$, and write $d_{r,j} = s^{(r)}_j$.
+Use the torus substitution $x = X^{2^\delta}$ and the following five-step algorithm:
+\begin{enumerate}
+  \item For each $(r, i)$ set $\gamma_{r,i} = \mu_r \omega(a_r)^{2^i} \in R_L$.
+  If $i = qh + s < bh$ ($0 \le s < h$), assign slot $s$ and set, for $0 \le j < b$,
+  $v_{(q+j)\bmod b} = 2^{\delta\,\mathbf{1}_{q+j < b}} d_{r,j}$.
+  If $i = bh + \ell$ ($0 \le \ell < \delta$), assign slot $0$ and set $v_j = 2^\ell d_{r,j}$.
+  \item Let $V_s$ be the distinct vectors assigned to slot $s$ and $c_s(v) = \sum_{(r,i)\mapsto(s,v)} \gamma_{r,i}$.
+  In $R_L$, compute $P_s(e, 0) = \mathbf{1}_{e=0}$ and
+  \begin{equation}
+    P_s(e, k) = \sum_{v \in V_s} c_s(v)\, P_s(e - v, k - 1)
+    \qquad (1 \le k \le J).
+  \end{equation}
+  \item For each start vector $a \in \Z^b$ with $\|a\|_1 \le D$, initialize $D^a_0(a, 0) = 1$ and all other entries zero.
+  At each slot $0 \le s < h$, initialize a fresh zero table; for every $(c, u), (e, k)$ with $u + k \le J$ and $c + e \in 2\Z^b$, put $w = (c + e)/2$ and update in $R_L$
+  \begin{equation}
+    D^a_{s+1}(w, u + k) \mathrel{+}= \binom{u + k}{k}\, D^a_s(c, u)\, P_s(e, k).
+  \end{equation}
+  \item Set $\theta(a) = (a_1, \dots, a_{b-1}, 2^\delta a_0)$ and $M_j = M \sum_a D^a_h(\theta(a), j)$ for $0 \le j \le J$.
+  \item Let $N_j$ be the least nonnegative residue of $\sum_{k=0}^j s(j, k) M_k$ modulo $2^L$.
+  With $\nu_j = v_2(j!)$, compute $b_j = (N_j / 2^{\nu_j})(j! / 2^{\nu_j})^{-1} \bmod 2^p$, and return the centered coordinates of $\sum_{j=0}^J b_j (\zeta_m - 1)^j$ modulo $2^p$.
+\end{enumerate}
+
+For every assignment, $2^s\operatorname{radix}_B(v) \equiv 2^{i+\delta} d_r \pmod M$, since $2^\delta B^b \equiv 1 \pmod M$.
+The recursion for $P_s(e, k)$ appends the last digit of an ordered $k$-tuple, and the factor $\binom{u+k}{k}$ chooses its positions among the $u + k$ factors; thus the table expands each ordinary power with its full multinomial multiplicities.
+For $E = \sum_{s=0}^{h-1} 2^s e_s$, iteration gives $a + E = B c^{(h)}$.
+Part~1 gives exactly one closing start for each divisible exponent, and the torus sum contributes $M$.
+Each $M_j$ is scalar because it sums powers of scalar traces; since $M$ is odd, $M_j / M$ is scalar as well.
+The signed Stirling numerator is divisible by $2^{\nu_j}$, and $L - \nu_j \ge p$, so the shift and odd-unit inverse recover the summed binomial coefficient modulo $2^p$; centering is unique because $2^p > 2U$.
+
+Every increment obeys $\|e_s\|_1 \le D$, so $\|E\|_1 \le (B - 1)D$.
+At closure, $B\|\theta(a)\|_1 \le \|a\|_1 + \|E\|_1$ and $\|\theta(a)\|_1 \ge \|a\|_1$, forcing $\|a\|_1 \le D$, and each binary update preserves this carry bound.
+There are $O(K^b)$ starts, $O((J + 1)K^b)$ states per start and slot, and $O((J + 1)K^b)$ increment--degree pairs per state.
+Moreover $|V_s| \le t(b + \delta\,\mathbf{1}_{s=0})$ and $|V_s| = O((1 + H)^b)$, so precomputing the power tables costs $O(h J K^b \max_s |V_s|)$ ring operations.
+Including the contraction gives $O(h K^{3b+2})$ ring operations in $R_L$ for $C \ge 1$ (each costing $\poly(n, L) = \poly(n)$ bit operations), in addition to reading the input and forming the $tn$ conjugate contributions (for $C = 0$ the phase is constant on the torus and is evaluated directly).
+\end{proof}
+
+\section{Proof of Theorem~\ref{thm:separation} (Family-Specific Bounds)}
+\label{app:separation}
+
+\subsection{Welch and Kasami-13 \texorpdfstring{$\sigma$}{sigma}-polynomial polar rank}
+
+Let $n = 2h + 1$ be odd and let $\sigma \in \operatorname{Gal}(\F_{2^n}/\F_2)$ be a generator: $\sigma(x) = x^2$ for Kasami-13 ($d = 13 = 1 + 2^2 + 2^3$, indices $I = \{0,2,3\}$), or $\sigma(x) = x^{2^h}$ ($\mathrm{Frob}^h$) for Welch ($d = 2^h + 3 = \sigma^{-2} + 1 + \sigma$, indices $I = \{0,-2,1\}$, matching \texttt{Polar.lean}).
+Both monomials have binary weight $3$, so for any $u \in \F_{2^n}^\times$ and $A = a u^d \ne 0$, the third finite difference (rescaled by $h \mapsto uh, w \mapsto uw$) is
+\begin{equation}
+  D_u D_{uh} D_{uw} \Tr(a x^d) = \Tr\!\big(A\, \Pi(h, w)\big),
+\end{equation}
+where $\Pi$ is symmetric bilinear with $\sigma$-shifts spanning degree at most $6$ (\texttt{kasami\_welch\_degree\_six}).
+Since the trace adjoint of $\sigma^q$ is $\sigma^{-q}$, the radical $\{h : \forall w,\; \Tr(A\, \Pi(h,w)) = 0\}$ is the kernel of the nonzero operator $\sum_{p \ne q \in I} \sigma^{-q}(A)\,\sigma^{p-q}$ (whose extreme ordered pair $(p, q)$ is unique), which shifts to a nonzero degree-$\le 6$ $\sigma$-polynomial of $\F_2$-kernel dimension at most $6$ (\texttt{sigma\_poly\_ker\_dim\_le\_deg}).
+Because an alternating binary form has even rank, odd $n$ forces odd radical dimension $\le 5$, hence $\rank(B_u) \ge n - 5$ for every $u \ne 0$.
+For any Pauli $X_u Z_v \ne I$: if $u = 0, v \ne 0$, $\bra{\psi} Z_v \ket{\psi} = 0$ on every flat phase state; if $u \ne 0$, $\bra{\psi} X_u Z_v \ket{\psi} = \mathbb{E}_x (-1)^{D_u f(x) + \langle v, x\rangle}$ is the normalized character sum of a quadratic Boolean form of rank $\ge n - 5$, so $|\bra{\psi} X_u Z_v \ket{\psi}|^2 \le 2^{-(n-5)}$.
+Thus $\eta(\psi_n) \le 32\cdot 2^{-n}$, and direct substitution into $U_{\lfloor n/2 \rfloor}$ in Proposition~\ref{prop:unified-eta} completes the proof (giving exponential approximate rank across every balanced cut).
+
+\subsection{Single- and two-center Pauli correlations, balanced-cut purity, and exact extent}
+
+For $\ket{\psi} = 2^{-W/2}\sum_{z,u,v} \lambda(z)\,(-1)^{\Tr(z\sum_{i=1}^r u_i v_i)} \ket{z,u,v}$ on $W = (2r+1)n$ qubits with arbitrary unit center phase $\lambda(z) \in U(1)$ (including all Laurent twists):
+consider any Pauli $X_{(\delta z, \delta u, \delta v)} Z_{(\gamma z, \gamma u, \gamma v)} \ne I$.
+If $\delta z = \delta u = \delta v = 0$, the expectation vanishes on a flat phase state.
+If $\delta z \ne 0$, summing over $(u, v)$ evaluates a nondegenerate quadratic character sum of rank $2rn$ in $(u, v)$ for every fixed $z$, giving magnitude $\le 2^{-rn}$.
+If $\delta z = 0$ and $(\delta u, \delta v) \ne (0, 0)$, the linear dependence on $(u, v)$ fixes $z$ by orthogonality to at most one value in $\F_{2^n}$, giving magnitude $\le 2^{-n}$.
+Hence $\eta(\psi_n) \le 2^{-2n}$ uniformly, yielding Eq.~\eqref{eq:sep-mps}--\eqref{eq:sep-gauss} via Proposition~\ref{prop:unified-eta} (certified by prefix cut $k^* = n$).
+(For two-center states with arbitrary bridge phase, the same argument gives $\eta \le 2^{-2\min(n_1, n_2)}$, certifying exponential maximum MPS bond dimension at $k^* = \min(n_1, n_2)$; by contrast, linking two equal cores by a single $\mathrm{CZ}$ between one center bit of each gives operator Schmidt rank $2$, hence state Schmidt rank $\le 2$ across the balanced inter-core cut.)
+
+To retain exponential approximate Schmidt rank across \emph{every balanced cut} of a single-center or Laurent state even for $r \ge 2$, write any binary coordinate bipartition (after arbitrary $\GL(W,\F_2)$ mixing) as $V = A \oplus B$ with $\dim A = k$, let $C : V \to \F_{2^n}$ project onto the center register, and set $a = \dim C(A)$, $b = \dim C(B)$, so $a + b \ge n$.
+In $\Tr(\rho_A^2) = 2^{-k}\sum_{P_A} \langle P_A \otimes I_B\rangle^2$, shifts lie in $A$ and frequencies lie in $B^\perp$ ($|B^\perp| = 2^k$).
+The zero shift contributes $2^{-k}$; center-changing shifts ($\delta z \ne 0$) have squared correlation $\le 2^{-2rn}$, contributing at most $2^{-k}\cdot 2^{2k}\cdot 2^{-2rn} = 2^{k-2rn}$.
+For a nonzero center-preserving leaf shift $\ell \in A \cap \ker C$ ($< 2^{k-a}$ choices), leaf orthogonality restricts the leaf frequency to $z J_\ell$ ($J_\ell \ne 0$) as $z$ ranges over $\F_{2^n}$ ($2^n$ values), while annihilating $B$ leaves at most $2^{n-b}$ center frequencies per $z$, each with squared correlation $\le 2^{-2n}$; their total contribution is at most $2^{-k}\cdot 2^{k-a}\cdot 2^n \cdot 2^{n-b}\cdot 2^{-2n} = 2^{-a-b} \le 2^{-n}$.
+Hence for arbitrary unit center phase and every cut $A|B$,
+\begin{equation}
+  \Tr(\rho_A^2) \le 2^{-k} + 2^{-n} + 2^{k - 2rn},
+\end{equation}
+which is $2^{-\Omega(W)}$ at $k = \lfloor (2r+1)n / 2 \rfloor$ for every fixed $r \ge 1$.
+
+To obtain \emph{exact} equality $F_{\mathrm{stab}} = 2^{-n}$ and $\xi = 2^n$ (sharpening Proposition~\ref{prop:unified-eta}(2)'s $2^{-n} + O(2^{-W})$ bound), condition any stabilizer state $\ket{\phi}$ on its center support (an affine coset $A$ of size $D_0 = 2^j$).
+Its conditional leaf states share an isotropic Pauli subgroup $S$ of dimension $\le 2rn$, while distinct center slices $z \ne z'$ yield leaf graph-state stabilizer groups $L_z \cap L_{z'} = \{I\}$, so $s_z = \dim(S \cap L_z)$ satisfies $s_z + s_{z'} \le 2rn$.
+With $N = 2^{rn}$, convexity of $2^{t/2} + (D_0 - 1)2^{-t/2}$ bounds $\sum_{z \in A} |\braket{\phi_z}{g_z}| \le \max(D_0/\sqrt{N},\; 1 + (D_0 - 1)/N) \le \sqrt{D_0}$ whenever $rn \ge 2$, giving $F_{\mathrm{stab}} \le 2^{-n}$ (attained by $\ket{0^n}\ket{+}^{\otimes 2rn}$) and $\xi = 2^n$ via the $2^n$-branch center expansion; at $n = r = 1$ ($3$-qubit $\mathrm{CCZ}$ with Clifford-equivalent center phase), the exact maximum is $F_{\mathrm{stab}} = 9/16$ and $\xi = 16/9$.
+Defining the per-core fidelity ceiling $C(n, r) = 9/16$ for $n = r = 1$ (Clifford center) and $C(n, r) = 2^{-n}$ for $rn \ge 2$, conditioning any trial stabilizer state on the first center and projecting its leaves onto the stabilizer leaf graph state leaves a stabilizer spectator on the second core whenever nonzero; applying the second ceiling there and the first slice bound to the projection norms (\texttt{two\_center\_fidelity\_product}) gives $F_{\mathrm{stab}} \le C(n_1, r_1) C(n_2, r_2)$ unconditionally, and the joint center expansion gives exact $\xi = 2^{n_1+n_2}$ when $r_1 n_1, r_2 n_2 \ge 2$.
+
+\subsection{Order-8 Teichm\"uller uniform \texorpdfstring{$\eta(\psi)$}{eta(psi)} proof}
+
+Let $\ket{\psi_n} = 2^{-n/2}\sum_{x\in\F_{2^n}} \zeta_8^{\Tr_8(\hat{a}\hat{x}^d + \hat{b}\hat{x})}\ket{x}$ with odd $d \ge 1$, $a \in \F_{2^n}^\times$ ($b = 0$ if $d = 1$), and $n \ge 2k$ where $k = \lceil\log_2(4d)\rceil$.
+Purely diagonal nonidentity Paulis vanish on flat phase states.
+For any shift $u \in \F_{2^n}^\times$ and Pauli frequency $v$ (encoded as $4\hat{\lambda}\hat{y}$ of weighted degree $1$ inside $\Tr_8$), rescale $x = u y$ ($\hat{x} = \hat{u}\hat{y}$, $\widehat{x+u} = \hat{u}\widehat{y+1}$), setting $\hat{A} = \hat{a}\hat{u}^d \ne 0$ and $\hat{B} = \hat{b}\hat{u}$.
+In $GR(8, n)$, solving $z^2 \equiv \sigma(z) \pmod 8$ for $z \equiv y + 1 \pmod 2$ yields the exact Witt--Teichm\"uller lift identity
+\begin{equation}
+  \widehat{y + 1} \equiv \hat{y} + 1 + 2\hat{y}^{1/2} + 4\!\left(\hat{y}^{3/4} + \hat{y}^{1/2} + \hat{y}^{1/4}\right) \pmod 8,
+  \label{eq:witt-mod8}
+\end{equation}
+where $\hat{y}^{2^{-r}} = \sigma^{-r}(\hat{y})$.
+Raising Eq.~\eqref{eq:witt-mod8} to the odd power $d$, subtracting $\hat{y}^d$, and reducing each monomial individually via Frobenius invariance inside $\Tr_8$ yields a reduced odd-exponent polynomial modulo $8$ whose \emph{unique} term of maximum Kumar--Helleseth--Calderbank (KHC) weighted degree is
+\begin{equation}
+  \sigma^2\!\left(d \cdot \hat{A}\hat{y}^{d-1} \cdot 4\hat{y}^{3/4}\right) \equiv 4\,\hat{A}^4 \hat{y}^{4d-1} \pmod 8,
+\end{equation}
+of weighted degree $D_w = 4d - 1$, since integral-power terms have exponent $\le d - 1$ (weighted degree $\le 4d - 4$), terms with one $2\hat{y}^{1/2}$ factor have weighted degree $\le 2(2d - 1) = 4d - 2$, every other $4$-term has exponent $\le d - 1/2$, and the Pauli frequency $4\hat{\lambda}\hat{y}$ has weighted degree $1$.
+For $d \ge 3$, the linear term $\hat{B}(\widehat{y+1} - \hat{y})$ has weighted degree $\le 3 < 4d - 1$; for $d = 1$, $b = 0$ removes $\hat{B}$.
+Moreover, for $D_w = 4d - 1 < 2^k$ and $n \ge 2k$, no odd integer $1 \le m \le D_w$ satisfies $2^r m \equiv D_w \pmod{2^n - 1}$ for $1 \le r < n$: since $m$ is odd, bit $r$ of $D_w$ would have to be set, forcing $r \le k - 1$ and hence $2^r m < 2^{2k-1} < 2^n - 1$ without wraparound, impossible since $2^r m$ is even while $D_w$ is odd (this simultaneously rules out collisions with lower terms and any short Frobenius orbit of $D_w$ itself).
+Thus the reduced polynomial is nondegenerate with nonvanishing leading term $4\hat{A}^4 \hat{y}^{4d-1}$, and KHC Theorem~1~\cite{KumarHellesethCalderbank1995} yields
+\begin{equation}
+  |\bra{\psi_n} X_u Z_v \ket{\psi_n}| \le (D_w - 1)\, 2^{-n/2} = (4d - 2)\, 2^{-n/2},
+\end{equation}
+so $\eta(\psi_n) \le (4d - 2)^2\, 2^{-n}$ uniformly.
+At $d = 1$ ($n \ge 4$), sharpness $\eta = 4\cdot 2^{-n}$ follows directly: up to a constant and binary linear phase, the shifted phase is $i^{Q_A(y)}$ with $Q_A(y) = \Tr_4(\hat{A}^2\hat{y}) + 2\Tr_2(A^4 y^3)$, whose binary polar radical is $\{x : x(x^3 + x + A^{-4}) = 0\}$. Choosing any $r \in \F_{2^n}\setminus\F_2$ with $1 + r + r^2 \ne 0$ and setting $x^2 = (1 + r + r^2)^{-1}$ makes $x, rx, (1+r)x$ the three distinct roots of $T^3 + T + A^{-4}$ for some $A \ne 0$, giving a size-$4$ radical and peak squared Walsh correlation $4\cdot 2^{-n}$. Proposition~\ref{prop:unified-eta} completes the proof.
+
+\subsection{Exponential stabilizer extent of the \texorpdfstring{$GR(8,n)$}{GR(8,n)} quadratic control}
+
+For the implemented unit-coefficient $GR(8,n)$ quadratic control in Table~\ref{tab:controls}, stripping Clifford terms involving the second digit register leaves an $n$-qubit phase $u^\top G u + 2\ell^\top u \pmod 8$ with $B = G \bmod 2$ invertible.
+The order-$4$ derivative polar matrix along shift $s \in \F_2^n$ is $C_s = \operatorname{diag}(Bs) + \operatorname{diag}(s)B + B\operatorname{diag}(s)$; its principal submatrices on $\{i:s_i=0\}$ and $\{i:s_i=1\}$ are diagonal with entries $(Bs)_i$, forcing $\rank_{\F_2}(C_s) \ge \wt(Bs)/2$.
+For each $s$, exactly $2^{\rank(C_s)}$ frequencies $v$ have $|\langle X_s Z_v\rangle|^2 = 2^{-\rank(C_s)}$, giving the normalized Pauli fourth moment
+\begin{equation}
+  2^{-n}\!\sum_{s,v} |\langle X_s Z_v\rangle|^4
+  = 2^{-n}\!\sum_s 2^{-\rank(C_s)}
+  \le \left(\frac{1 + 2^{-1/2}}{2}\right)^{\!n}.
+\end{equation}
+H\"older's inequality on any stabilizer projector bounds $F_{\mathrm{stab}} \le [(1 + 2^{-1/2})/2]^{n/4} = 2^{-\Omega(n)}$, hence $\xi = 2^{\Omega(n)}$.
+
+\section{Permutation and Global \texorpdfstring{$\GL(W,\F_2)$}{GL(W, F2)} Recovery Pipelines}
+\label{app:gl}
+
+\paragraph*{Wire-permutation recovery.}
+Under any wire permutation $\pi \in S_W$ atop independent basis changes within each left and right leaf register (allowing joint mixing of center coordinates), a left anchor and a right anchor of core $i$ have third-contraction row spaces of dimension $2n_i$ whose intersection is exactly its center covector space $E_i$.
+Trying anchor pairs therefore recovers every $E_i$, each nonzero leaf edge belongs to its unique $E_i$, distinct connected leaf components pair to zero over $\F_{2^{n_i}}$, and swapping bipartition colors within a component simply transposes its perfect field-bilinear pairing—so any bipartite coloring succeeds for every $r_i \ge 1$, followed by linear fitting of Laurent twists $d \in \{3, 7, 11, 13\}$ or bounded-dimension bridge spectrum compression.
+
+\paragraph*{Global $\GL(W,\F_2)$ pure-core recovery.}
+Given a physical degree-$\le 3$ ANF on $W$ bits, let $T(x, y, z)$ be its alternating third derivative.
+\begin{enumerate}
+  \item \emph{Centroid algebra:} Solve $T(Ae_i, e_j, e_k) = T(e_i, Ae_j, e_k)$ by streamed binary Gaussian elimination ($O(W^7)$ bit operations, $O(W^4)$ pivot bits, plus input gate parsing). On a radical-free pure trilinear core over $K = \F_{2^n}$, centroid rigidity forces $\mathcal{C}(T) = K$ of dimension $n$.
+  \item \emph{Generator and $K$-lift:} Proper subfields vanish under the linearized polynomial $L(\mathrm{Frob})$ of Frobenius degree $n - \varphi(n) < n$ (ordinary degree $2^{n-\varphi(n)}$) formed from $(X^n - 1)/\Phi_n(X)$, guaranteeing a generator among any binary basis of $\mathcal{C}(T)$. Build a $K$-basis by cyclic orbits and lift $T$ via trace duality to $\tau = \ell\wedge\omega$.
+  \item \emph{Center and leaf refinement:} For $r > 1$, $\ker(\lambda \mapsto \lambda \wedge \tau) = K\ell$ isolates the center line uniquely. For $q = |K| \ge 8$, cubes span $K$ over $\F_2$ (since $(q-1)/\gcd(3,q-1) > \sqrt{q}-1$ and $s \mapsto s^3$ is binary quadratic), so $\tau$ supplies the squarefree cubic coefficients while weight-$\le 2$ scalar probes $f(sx) = \Tr(s^3 P(x))$ reconstruct the repeated-index coefficients of $P(x)$. At $r > 1$, the $t, t^2$ coefficients of $P(v + ts)$ yield $Q(v)$ and $B(v, H)$, solving for $H$ by nondegeneracy and checking $Q(H) = P(s)$. At $r = 1$, Berlekamp fixed-space factorization splits $P = L_1 L_2 L_3$ deterministically along up to $49$ test lines ($7$ moment-curve directions $\times$ $7$ base points, as each factor excludes at most $2$ directions and each root pair at most $2$ base points). For $q \in \{2, 4\}$ (with exhaustive $7$- or $21$-covector search specific to $r = 1$, and the shear step used for every $r \ge 1$), write the recovered leaf quadratic as $R = Q_0 + B(\cdot, H)^2$ for split $Q_0$ and hidden shear $H$ with polar $B$; its absolute Arf invariant is $\delta = \Tr(Q_0(H))$, and any $A$ with $\Tr(R(A)) = \delta$ (attained at weight $\le 2$ whenever nonzero) makes $Q_A = R + B(\cdot, A)^2$ split by the Arf change formula while satisfying $\Tr(z Q_A(x + zA)) = \Tr(z R(x)) + \mathbf{1}_{z \ne 0}\delta$, certifying equality of the entire phase for the first qualifying shear.
+  \item \emph{Witt splitting and physical certificate:} Decompose $Q$ into hyperbolic pairs via $Q(x)t^2 + t + Q(y) = 0$ (combining pairs of orthogonal anisotropic planes and rejecting isolated anisotropic planes), invert $M_{\mathrm{rec}}$, and certify literal ANF equality through weight $3$.
+\end{enumerate}
+
+For marked-gate continuation with $M$ branches and base conditional expected-call bound $C$, each unresolved exact comparison coin costs at most $2$ further calls in expectation, so any unfinished outer proposal has conditional expected remaining cost at most $D = 2(M - 1) + C + 2$ random-word calls, yielding conditional remaining expected cost $R = (1 + M)D$; $B$ blocks of $2R$ calls guarantee $\TV \le 2^{-B}$ by conditional Markov's inequality.
+
+\section{Systematic Random Square \texorpdfstring{$T$}{T}-Code Concentration}
+\label{app:boundary}
+
+Let $A \sim \mathrm{Unif}(\F_2^{n\times n})$ and consider the \emph{systematic} square $T$-code zero-frequency sum
+\begin{equation}
+  S_A^{\mathrm{sys}} = \sum_{x \in \F_2^n} \zeta_8^{\wt(x) + \wt(Ax)},
+\end{equation}
+which matches \texttt{raw A} in \texttt{Moments.lean} and \texttt{Concentration.lean} (combining a single-qubit $T^{\otimes n}$ layer with $n$ random parity $T$ gates).
+Set $N = 2^n$, $\mu = (1 + \zeta_8)/2$, and $c = |\mu|^2 = \cos^2(\pi/8) = (2 + \sqrt{2})/4 > 1/2$.
+Because $A \cdot 0 = 0$ deterministically while $Ax \sim \mathrm{Unif}(\F_2^n)$ for every $x \ne 0$,
+\begin{align}
+  \mathbb{E}_A[S_A^{\mathrm{sys}}]
+  &= 1 + \sum_{x \ne 0} \zeta_8^{\wt(x)}\, \mu^n
+   = 1 + (2^n \mu^n - 1)\mu^n \nonumber \\
+  &= N \mu^{2n} + 1 - \mu^n.
+\end{align}
+For distinct nonzero vectors $x \ne y$, $Ax$ and $Ay$ are independent and uniform in $\F_2^n$, so the centered summands $Z_x = \zeta_8^{\wt(x)}(\zeta_8^{\wt(Ax)} - \mu^n)$ ($x \ne 0$) are pairwise uncorrelated with $\mathbb{E}|Z_x|^2 = 1 - |\mu|^{2n} = 1 - c^n$.
+Summing over all $N - 1$ nonzero $x$ yields the exact variance (formalized in \texttt{random\_square\_t\_code\_moments}):
+\begin{equation}
+  \operatorname{Var}_A(S_A^{\mathrm{sys}}) = (N - 1)(1 - c^n).
+\end{equation}
+Since $|\mathbb{E}[S_A^{\mathrm{sys}}]| = N c^n + O(1)$ while $\sqrt{\operatorname{Var}} \le N^{1/2}$, Chebyshev's inequality (formalized in \texttt{random\_square\_chebyshev}) proves
+\begin{equation}
+  \Pr_A\!\left(|S_A^{\mathrm{sys}}| < \tfrac{1}{2} N c^n\right) \le \frac{40}{(2c^2)^n} = O\!\left((2c^2)^{-n}\right),
+\end{equation}
+where $2c^2 = \frac{3 + 2\sqrt{2}}{4} \approx 1.457 > 1$.
+Thus $S_A^{\mathrm{sys}}$ concentrates exponentially tightly around $\Theta((2c)^n) \gg 2^{n/2}$.
+By contrast, the parity-only circuit $S_A = \sum_x \zeta_8^{\wt(Ax)}$ satisfies $S_A = (1+\zeta_8)^n$ whenever $A$ is invertible and is trivially Born-sampleable via $y = A^T z$ from $n$ independent single-qubit $T$ samples—showing cleanly that absence of square-root cancellation obstructs Weil-type cancellation proofs rather than classical simulability itself.
+
+\bibliography{refs}
+
+\end{document}

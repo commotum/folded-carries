@@ -215,6 +215,12 @@ def verify_theorem_1(full=False):
     dg_j0 = fc.DigitGraph(fc.folded_digits([(1 << 31,)], 2, 0), 0, 0, native=True)
     assert dg_j0.run(fc.FastRing(f4_chk, 8), [[1], [1]], 0) == [1]
     checks += 1
+    # Many-stencil nonscalar lane-accumulation regression (prevents Kronecker lane overflow)
+    many_stencils = [(i,) for i in range(-75, 76)]
+    eng_many = fc.FoldedCarryEngine(f4_chk, 2, 0, many_stencils, order=2, native=False)
+    assert eng_many.moments([2] * len(many_stencils)) == [3, 7, 3]
+    assert eng_many.character([2] * len(many_stencils)).c == (-3, 0, 0, 0)
+    checks += 2
     try:
         fc.FoldedCarryEngine(f4_chk, 2, 0, [(1,)], ring_bits=1, native=False).character([0])
         raise AssertionError("expected ValueError for insufficient guard bits in character()")

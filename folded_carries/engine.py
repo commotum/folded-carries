@@ -355,7 +355,10 @@ class DigitGraph:
             if scalar:
                 values[j] = sum(values[p] * coeff[v] for p, v in terms) & ring.mask
             else:
-                values[j] = sum(ring.mul(values[p], coeff[v]) for p, v in terms) & ring.lanes
+                acc = 0
+                for p, v in terms:
+                    acc = ring.add(acc, ring.mul(values[p], coeff[v]))
+                values[j] = acc
         return values
 
     def run(self, ring, powers, J):
