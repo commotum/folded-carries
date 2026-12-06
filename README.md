@@ -130,8 +130,9 @@ latexmk -pdf -interaction=nonstopmode -halt-on-error folded_carries.tex
 - `lean/` — zero-dependency Lean 4.32 formalization (`CharacterSumProofs`,
   `1,743` checked imported declarations across `26` modules).
 - `paper/` — REVTeX 4.2 manuscript (`folded_carries.tex`), BibTeX database
-  (`refs.bib`), vector figures (`figures/`), PRX Quantum popular summary
-  (`popular_summary.txt`), and compiled PDF (`folded_carries.pdf`).
+  (`refs.bib`), vector figures (`figures/`), archived v1–v3 draft snapshots
+  (`drafts/`), PRX Quantum popular summary (`popular_summary.txt`), and
+  compiled PDF (`folded_carries.pdf`).
 - `CITATION.cff` — software and article citation metadata.
 
 ## License
