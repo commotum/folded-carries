@@ -1,22 +1,26 @@
 # folded-carries
 
-Standalone reproducibility artifact, Lean 4 formalization, benchmark suite, and
-PRX Quantum REVTeX 4.2 manuscript for
-[*Folded 2-Adic Cyclic Carries: Polynomial-Time Exponential Sums Beyond Curve
-Genus, Simultaneous Quantum Resource Separations, and Blind Algebraic
+Standalone reproducibility artifact, zero-dependency Lean 4.32 formalization,
+extended benchmark suite, and APS PRX Quantum REVTeX 4.2 manuscript for
+[*Folded 2-Adic Cyclic Carries: Arithmetic-Width Tractability Beyond Curve
+Genus, Pauli-Orbit Resource Separations, and Blind Algebraic
 Recovery*](paper/folded_carries.pdf).
 
 This repository contains the paper, a zero-dependency Python 3.13 + optional
-C++17 `-O3` implementation of the folded-carry evaluator, exact Born samplers,
-blind permutation and global-$\mathrm{GL}(W,\mathbb{F}_2)$ recovery routines,
-and resource-separation certificates, together with a zero-dependency Lean 4.32
-formalization of all core theorems.
+C++17 `-O3` implementation of the bidirectional folded-carry evaluator, exact
+Born samplers (including Welch zero-slack 1-bit sampling and exact Dobbertin
+sampling in $\le 5$ expected proposals), blind permutation and global
+$\mathrm{GL}(W,\mathbb{F}_2)$ recovery routines, and unified Pauli-correlation
+resource-separation certificates, together with a zero-dependency Lean 4.32
+formalization of core algebraic identities, instantiated state theorems, and
+conditional separation inequalities.
 
 ## Python verification
 
 Python 3.13 or later is required, using only the Python standard library (a
-C++17 compiler is used automatically if present to accelerate the native
-folded-carry kernel and direct brute-force oracle, with a pure-Python fallback).
+C++17 compiler is used automatically if present to compile `carry_kernel.cpp`
+for the native bidirectional folded-carry kernel and streaming zero-RAM direct
+brute-force oracle, with a pure-Python fallback).
 
 ```sh
 python3 verify.py
@@ -25,10 +29,10 @@ python3 verify.py
 A successful run ends with:
 
 ```text
-[PASS] Theorem 1 (folded carries & pullbacks): 6104 exact checks in ...
-[PASS] Theorem 2 (triple resource separation & controls): 29 exact checks in ...
+[PASS] Theorem 1 (folded carries & pullbacks): 7559 exact checks in ...
+[PASS] Theorem 2 (triple resource separation & controls): 35 exact checks in ...
 [PASS] Theorem 3 (trace-zero, perturbation, perm, global GL): 1959 exact checks in ...
-PASS all: 8092 deterministic checks in ...
+PASS all: 9553 deterministic checks in ...
 ```
 
 Pass `--full` to run the exhaustive $6! = 720$ wire-permutation sweep and full
@@ -40,39 +44,44 @@ python3 verify.py --full
 
 The verifier checks:
 
-- **Theorem 1 (Folded 2-adic cyclic carries & pullbacks):** exhaustive signed
-  Walsh spectra against exact dense Walsh–Hadamard transforms for Welch
-  ($b=2,\delta=1$), Niho 1 ($b=4,\delta=1$), Niho 2 ($b=4,\delta=3$),
-  Dobbertin ($b=5,\delta=0$), order-8 Teichmüller, Laurent-coupled trilinear
-  centers, Gold, and general Kasami (up to 59 qubits), plus bit-for-bit matches
-  against streaming zero-RAM C++17 `-O3` brute-force summation for Welch at
-  $n = 25, 27$ and exact multiplicative covariance & AB Born sampling at
-  $n = 31$.
-- **Theorem 2 (Simultaneous triple resource separation & controls):** exact
-  exhaustive stabilizer-fidelity enumeration on small widths (including the
-  3-qubit `CCZ` exception $F_{\mathrm{stab}} = 9/16$ and single-center $rn \ge 2$
-  equality $F_{\mathrm{stab}} = 2^{-n}$), certified $\sigma$-polynomial polar
-  rank $\ge n - 5$ for Welch and Kasami, simultaneous exponential lower bounds
-  on stabilizer extent, physical MPS bond dimension, and approximate
-  fermionic-Gaussian rank, and exact parity-code controls.
-- **Theorem 3 (Blind recovery, marked-gate continuation, and boundaries):** the
-  $\mathbb{F}_4$ trace-zero Laurent witness regression (`A(0) = 7/16`), unified
-  $2^{O(k)}\operatorname{poly}(W)$ marked-gate & suffix-$H$ continuation with
-  exact $\mathbb{Q}(\zeta_8)$ Parseval unitarity and hard $\mathrm{TV} \le 2^{-B}$
-  cutoffs, blind wire-permutation recovery, deterministic full global
+- **Arithmetic width, folded carries & exact samplers (Theorem 1, Proposition 1,
+  Corollary 1, Theorem 2):** exhaustive signed Walsh spectra against dense
+  Walsh–Hadamard transforms for Welch ($b=2,\delta=1$), Niho 1 ($b=4,\delta=1$),
+  Niho 2 ($b=4,\delta=3$), Dobbertin ($b=5,\delta=0$), order-8 Teichmüller,
+  Laurent-coupled trilinear centers, Gold, general coprime Kasami (up to 59
+  qubits), and dense multiplicative rational-pullback exponents
+  $d \equiv (2^h+3)(2^h+1)^{-1}$; Welch 2-term mod-4 signed evaluation and
+  zero-slack 1-bit ($J = h+1$) Born sampling; exact Dobbertin Born sampling
+  across all cosets ($|E_a| \le 4$, $\mathbb{E} \le 5$ proposals); bit-for-bit
+  matches against zero-RAM C++17 `-O3` direct summation for Welch at $n = 25,
+  27$ and multiplicative covariance at $n = 31$.
+- **Pauli-orbit resource separations & controls (Proposition 2, Theorem 3):**
+  exact exhaustive stabilizer-fidelity enumeration on small widths (including
+  the 3-qubit `CCZ` exception $F_{\mathrm{stab}} = 9/16$ and single-center
+  $rn \ge 2$ equality $F_{\mathrm{stab}} = 2^{-n}$), certified
+  $\sigma$-polynomial polar rank $\ge n - 5$ for Welch and Kasami-13, unified
+  $\eta(\psi)$ certificates for exact/approximate MPS, balanced-cut marginals,
+  and approximate/border Gaussian rank (including the fixed-degree $x^7$
+  baseline and uniform order-8 Teichmüller bound $\eta \le (4d-2)^2 2^{-n}$),
+  circulant grid-minor widths $R(\Delta)$, and exact parity-code controls.
+- **Blind recovery, continuation & boundaries (Theorem 4):** the $\mathbb{F}_4$
+  trace-zero Laurent witness regression (`A(0) = 7/16`), coherent
+  $2^{O(k+h)}\operatorname{poly}(W)$ marked-gate & suffix-$H$ continuation with
+  exact $\mathbb{Q}(\zeta_8)$ Parseval unitarity and hard $\mathrm{TV} \le
+  2^{-B}$ cutoffs, blind wire-permutation recovery, deterministic full global
   $\mathrm{GL}(W,\mathbb{F}_2)$ pure-core recovery through $W = 28$ qubits
   ($>1{,}600$ physical `CCZ` gates in $<0.5\;\mathrm{s}$), and negative
   controls.
 
-## Extended Welch polynomial-regime benchmark
+## Extended Welch polynomial-regime benchmark ($n = 5\text{--}61$)
 
-To reproduce the extended Welch scaling sweep ($n = 5, 7, \dots, 41$, with
-exact streaming zero-RAM C++17 `-O3` brute-force verification through $n = 31$
-and post-enumeration polynomial-regime timings through $n = 41$, $2.20 \times
-10^{12}$ field elements, Artin–Schreier curve genus $524{,}289$):
+To reproduce the extended Welch scaling sweep ($n = 5, 7, \dots, 61$, verified
+bit-for-bit against zero-RAM C++17 `-O3` brute force through $n = 31$ and
+extended via AB spectrum and multiplicative covariance through $n = 61$,
+$2.31 \times 10^{18}$ field elements, curve genus $536{,}870{,}913$):
 
 ```sh
-python3 benchmarks/welch_scaling.py --max-n 41 --direct-max-n 31
+python3 benchmarks/welch_scaling.py --max-n 61 --direct-max-n 31
 python3 benchmarks/make_figures.py
 ```
 
@@ -91,10 +100,12 @@ lake build CharacterSumProofs
 lake build CharacterSumProofs.VerifyAxioms
 ```
 
-A clean build completes in ~11 seconds (29 Lake jobs) and audits **1,689
-declarations across 25 modules** with zero `sorry`, `admit`, `axiom`,
+A clean build completes in ~12 seconds (31 Lake jobs) and audits **1,733
+declarations across 26 modules** with zero `sorry`, `admit`, `axiom`,
 `native_decide`, or `unsafe` usages, depending strictly on the standard Lean
-kernel axioms `[propext, Classical.choice, Quot.sound]`.
+kernel axioms `[propext, Classical.choice, Quot.sound]`. See Table V of the
+manuscript for the exact mapping between instantiated theorems, algebraic
+identities, and conditional core inequalities.
 
 ## Build the paper
 
@@ -111,10 +122,11 @@ latexmk -pdf -interaction=nonstopmode -halt-on-error folded_carries.tex
 - `folded_carries/` — standalone Python 3.13 + C++17 package (`finite_field.py`,
   `elliptic.py`, `field_fourier.py`, `samplers.py`, `engine.py`,
   `native_kernel.py`, `carry_kernel.cpp`, `recovery.py`, `separation.py`).
-- `verify.py` — single-command deterministic verification suite.
-- `benchmarks/` — extended Welch scaling harness, archived JSON measurements,
-  and `pgfplots` figure generator.
-- `lean/` — zero-dependency Lean 4.32 formalization (`CharacterSumProofs`).
+- `verify.py` — single-command deterministic verification suite (`9,553` checks).
+- `benchmarks/` — extended Welch scaling harness ($n \le 61$), archived JSON
+  measurements, and `pgfplots` figure generator.
+- `lean/` — zero-dependency Lean 4.32 formalization (`CharacterSumProofs`,
+  `1,733` checked declarations across `26` modules).
 - `paper/` — REVTeX 4.2 manuscript (`folded_carries.tex`), BibTeX database
   (`refs.bib`), vector figures (`figures/`), PRX Quantum popular summary
   (`popular_summary.txt`), and compiled PDF (`folded_carries.pdf`).

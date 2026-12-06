@@ -16,13 +16,15 @@ def write_welch_tables():
     rows_a3 = [r for r in data["rows"] if r["a"] == 3]
 
     def dump_rows(path, rows):
-        lines = ["n d genus field_size edges setup_ms query_ms tot_ms samp_p50_ms direct_ms"]
+        lines = [
+            "n d genus field_size edges sup_edges setup_ms query_ms tot_ms samp_p50_ms direct_ms"
+        ]
         for r in rows:
             d_val = "nan" if r["direct_cpp_ms"] is None else f"{r['direct_cpp_ms']:.4f}"
             lines.append(
                 f"{r['n']} {r['d']} {r['genus']} {r['field_size']} {r['live_edges']} "
-                f"{r['setup_ms']:.4f} {r['query_ms']:.4f} {r['setup_plus_query_ms']:.4f} "
-                f"{r['sample_p50_ms']:.4f} {d_val}"
+                f"{r['support_live_edges']} {r['setup_ms']:.4f} {r['query_ms']:.4f} "
+                f"{r['setup_plus_query_ms']:.4f} {r['sample_p50_ms']:.4f} {d_val}"
             )
         path.write_text("\n".join(lines) + "\n")
 
@@ -49,18 +51,18 @@ def write_gl_table():
 
 
 def write_welch_figure_tex():
-    tex = r"""% Figure 2: Extended Welch polynomial-regime scaling vs zero-RAM C++17 -O3 direct summation.
+    tex = r"""% Figure 2: Extended Welch polynomial-regime scaling (n = 5..61) vs zero-RAM C++17 -O3 direct summation.
 \begin{tikzpicture}
   % ---- Panel (a): Wall-clock time (ms) vs qubit count n ----
   \begin{semilogyaxis}[
     name=leftplot,
     width=0.49\textwidth,
-    height=6.2cm,
+    height=6.4cm,
     xlabel={Qubits $n$ (Welch exponent $d = 2^{(n-1)/2} + 3$)},
     ylabel={Wall-clock time (ms)},
-    xmin=5, xmax=42,
-    ymin=0.015, ymax=2e7,
-    xtick={5,11,17,23,29,35,41},
+    xmin=5, xmax=63,
+    ymin=0.015, ymax=8e13,
+    xtick={5,15,25,35,45,55,61},
     grid=both,
     major grid style={black!12},
     minor grid style={black!5},
@@ -72,7 +74,7 @@ def write_welch_figure_tex():
     title style={yshift=-2pt}
   ]
     % Measured direct C++17 -O3 (exact match through n = 31)
-    \addplot[color=apscrimson, very thick, mark=square*, mark size=1.8pt]
+    \addplot[color=apscrimson, very thick, mark=square*, mark size=1.6pt]
       table[x=n, y=direct_ms] {figures/welch_a3.dat};
     \addlegendentry{Direct C++17 \texttt{-O3} (measured)}
 
@@ -81,42 +83,44 @@ def write_welch_figure_tex():
       table[x=n, y=direct_extrap_ms] {figures/welch_direct_extrap.dat};
 
     % Folded-carry setup + cold query
-    \addplot[color=apsnavy, very thick, mark=triangle*, mark size=2.1pt]
+    \addplot[color=apsnavy, very thick, mark=triangle*, mark size=1.8pt]
       table[x=n, y=tot_ms] {figures/welch_a3.dat};
     \addlegendentry{Folded carry: setup + query}
 
-    % Folded-carry complete exact Born sample (median)
-    \addplot[color=apsteal, thick, mark=diamond*, mark size=2.1pt]
-      table[x=n, y=samp_p50_ms] {figures/welch_a3.dat};
-    \addlegendentry{Folded carry: exact Born sample}
-
-    % Folded-carry single query
-    \addplot[color=apsgold, very thick, mark=*, mark size=1.8pt]
+    % Folded-carry exact signed query (2-term mod-4)
+    \addplot[color=apsgold, very thick, mark=*, mark size=1.5pt]
       table[x=n, y=query_ms] {figures/welch_a3.dat};
-    \addlegendentry{Folded carry: single query}
+    \addlegendentry{Folded carry: signed query}
 
-    % Vertical marker at n = 31 (end-to-end crossover & direct oracle ceiling)
-    \draw[black!45, densely dotted, thick] (axis cs:31, 0.015) -- (axis cs:31, 2e7);
-    \node[anchor=south west, font=\tiny, text=black!75, align=left] at (axis cs:31.2, 0.04)
+    % Folded-carry zero-slack exact Born sample (median)
+    \addplot[color=apsteal, thick, mark=diamond*, mark size=1.8pt]
+      table[x=n, y=samp_p50_ms] {figures/welch_a3.dat};
+    \addlegendentry{Zero-slack Born sample ($J{=}h{+}1$)}
+
+    % Vertical marker at n = 31 (direct C++17 oracle ceiling)
+    \draw[black!45, densely dotted, thick] (axis cs:31, 0.015) -- (axis cs:31, 8e13);
+    \node[anchor=south west, font=\tiny, text=black!75, align=left] at (axis cs:31.5, 0.03)
       {$\leftarrow$ C++17 oracle\\[-1pt]\phantom{$\leftarrow$ }($n{\le}31$)};
 
-    % Annotate n=41 gap
-    \node[anchor=east, font=\tiny, text=apscrimson] at (axis cs:41.2, 1.2e7) {$\sim 2.04\text{ h}$};
-    \node[anchor=north east, font=\tiny, text=apsgold!80!black] at (axis cs:41.5, 95) {$138\text{ ms}$};
+    % Annotate n=61 gap
+    \node[anchor=east, font=\tiny, text=apscrimson] at (axis cs:60.5, 2.2e13) {$\sim 244\text{ yr}$};
+    \node[anchor=south east, font=\tiny, text=apsnavy] at (axis cs:61.5, 1.5e4) {$6.40\text{ s}$};
+    \node[anchor=north east, font=\tiny, align=right] at (axis cs:61.5, 60)
+      {\textcolor{apsgold!80!black}{$380\text{ ms}$ (signed)}\\[-1pt]\textcolor{apsteal}{$145\text{ ms}$ (Born)}};
   \end{semilogyaxis}
 
-  % ---- Panel (b): Live carry edges vs exponential curve genus & field size ----
+  % ---- Panel (b): Live carry edges (linear O(n)) vs exponential genus & field size ----
   \begin{semilogyaxis}[
     at={(leftplot.outer north east)},
     anchor=outer north west,
     xshift=0.45cm,
     width=0.47\textwidth,
-    height=6.2cm,
+    height=6.4cm,
     xlabel={Qubits $n$},
     ylabel={Count (log scale)},
-    xmin=5, xmax=42,
-    ymin=1, ymax=1e13,
-    xtick={5,11,17,23,29,35,41},
+    xmin=5, xmax=63,
+    ymin=1, ymax=2e19,
+    xtick={5,15,25,35,45,55,61},
     grid=both,
     major grid style={black!12},
     minor grid style={black!5},
@@ -124,24 +128,29 @@ def write_welch_figure_tex():
     legend style={font=\scriptsize, fill=white, fill opacity=0.92, draw=black!25, cells={anchor=west}},
     label style={font=\small},
     tick label style={font=\scriptsize},
-    title={\small\bfseries (b) Carry complexity vs.\ genus and field size},
+    title={\small\bfseries (b) Linear $O(n)$ edges vs.\ exponential genus},
     title style={yshift=-2pt}
   ]
     \addplot[color=black!65, thick, dotted, mark=none]
       table[x=n, y=field_size] {figures/welch_a3.dat};
     \addlegendentry{Field size $2^n$}
 
-    \addplot[color=apscrimson, very thick, mark=square, mark size=1.7pt]
+    \addplot[color=apscrimson, very thick, mark=square, mark size=1.5pt]
       table[x=n, y=genus] {figures/welch_a3.dat};
     \addlegendentry{Curve genus $g = 2^{(n-3)/2}+1$}
 
-    \addplot[color=apsnavy, very thick, mark=*, mark size=1.8pt]
+    \addplot[color=apsnavy, very thick, mark=*, mark size=1.5pt]
       table[x=n, y=edges] {figures/welch_a3.dat};
-    \addlegendentry{Folded-carry live edges}
+    \addlegendentry{Signed carry edges ($J{=}h{+}2$)}
 
-    \node[anchor=east, font=\tiny, text=black!75] at (axis cs:41.2, 4.5e12) {$2.20\times 10^{12}$};
-    \node[anchor=east, font=\tiny, text=apscrimson] at (axis cs:41.2, 1.3e6) {$524{,}289$};
-    \node[anchor=north east, font=\tiny, text=apsnavy] at (axis cs:41.2, 1.6e4) {$25{,}185$};
+    \addplot[color=apsteal, thick, mark=diamond*, mark size=1.7pt]
+      table[x=n, y=sup_edges] {figures/welch_a3.dat};
+    \addlegendentry{Zero-slack edges ($J{=}h{+}1$)}
+
+    \node[anchor=east, font=\tiny, text=black!75] at (axis cs:60.5, 4.5e18) {$2.31\times 10^{18}$};
+    \node[anchor=east, font=\tiny, text=apscrimson] at (axis cs:60.5, 2.2e9) {$5.37\times 10^{8}$};
+    \node[anchor=south east, font=\tiny, text=apsnavy] at (axis cs:61.5, 8e4) {$44{,}380$};
+    \node[anchor=north east, font=\tiny, text=apsteal] at (axis cs:61.5, 3.2e3) {$6{,}059$};
   \end{semilogyaxis}
 \end{tikzpicture}
 """
