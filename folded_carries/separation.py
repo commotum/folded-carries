@@ -16,8 +16,9 @@ Pure Python standard-library implementation covering Proposition 2 and Theorem 3
   4. Honest parity-code controls (SquareCode, DualCode, SCode, GR(8, n)).
 """
 
+import sys
 from fractions import Fraction
-from math import comb, cos, gcd, ldexp, pi, sqrt
+from math import comb, cos, gcd, isqrt, ldexp, nextafter, pi, sqrt
 
 from .finite_field import BinaryField, echelon, irreducible_modulus
 
@@ -235,12 +236,50 @@ def _sqrt_fraction(q):
     return ldexp(sqrt(scaled), even_shift // 2)
 
 
+def _sqrt_fraction_upper(q, prec_bits=80):
+    """Exact rational upper bound r >= sqrt(q) for nonnegative Fraction q."""
+    if q < 0:
+        raise ValueError("expected nonnegative Fraction")
+    if q == 0:
+        return Fraction(0)
+    a, b = q.numerator, q.denominator
+    diff = a.bit_length() - b.bit_length()
+    s = max(0, prec_bits - (diff // 2))
+    num = a << (2 * s)
+    r = isqrt(num // b)
+    if r * r * b < num:
+        r += 1
+    return Fraction(r, 1 << s)
+
+
+def _safe_float_upper(q):
+    """Certified IEEE-754 upper bound >= exact Fraction q."""
+    try:
+        v = float(q)
+    except OverflowError:
+        return float("inf")
+    if Fraction(v) < q:
+        v = nextafter(v, float("inf"))
+    return v
+
+
+def _safe_float_lower(q):
+    """Certified finite IEEE-754 lower bound <= exact nonnegative Fraction q."""
+    try:
+        v = float(q)
+    except OverflowError:
+        return sys.float_info.max
+    if Fraction(v) > q:
+        v = nextafter(v, 0.0)
+    return v
+
+
 def approx_gaussian_rank_lower_bound(W, p, eta, delta, D0=1):
-    """Certified approximate fermionic-Gaussian rank lower bound (Proposition 2).
+    """Certified approximate fermionic-Gaussian rank lower bound (Theorem 2).
 
     Valid for every Jordan-Wigner ordering and any vector error delta in [0, 1):
       r_delta >= (1 - delta^2)^2 * B_p(2W) / (B_p(W) * (1 + (B_p(2W) - 1) * eta))
-    when D0 = 1 (and B_p(W) * (D0 + B_p(2W) * eta) for general diagonal shift D0),
+    when D0 = 1 (and B_p(W) * (D0 + B_p(2W) * eta) for general diagonal upper bound D0 >= 1),
     computed with exact rational arithmetic (no floating-point overflow).
     """
     delta_q = delta if isinstance(delta, Fraction) else Fraction(str(delta))
@@ -250,6 +289,8 @@ def approx_gaussian_rank_lower_bound(W, p, eta, delta, D0=1):
     if not Fraction(0) <= eta_q <= Fraction(1):
         raise ValueError("eta must lie in [0, 1]")
     d0_q = D0 if isinstance(D0, Fraction) else Fraction(D0)
+    if d0_q < Fraction(1):
+        raise ValueError("D0 must be at least 1 (Majorana Gram diagonal entries equal 1)")
     M = binom_ball(2 * W, p)
     B = binom_ball(W, p)
     num = (1 - delta_q * delta_q) ** 2 * M
@@ -308,10 +349,12 @@ def unified_eta_bounds(W, eta, *, delta=Fraction(1, 2), eps=Fraction(1, 2), D0=1
     if not Fraction(0) <= eps_q < Fraction(1):
         raise ValueError("eps must lie in [0, 1)")
 
-    sqrt_eta = _sqrt_fraction(eta_q)
-    two_neg_W = ldexp(1.0, -W)
-    f_upper = two_neg_W + (1.0 - two_neg_W) * sqrt_eta
-    extent_lower = 1.0 / f_upper
+    sqrt_eta_upper = _sqrt_fraction_upper(eta_q)
+    inv_dim = Fraction(1, 1 << W)
+    f_upper_exact = inv_dim + (1 - inv_dim) * sqrt_eta_upper
+    extent_lower_exact = Fraction(1) / f_upper_exact
+    f_upper = _safe_float_upper(f_upper_exact)
+    extent_lower = _safe_float_lower(extent_lower_exact)
 
     def purity_ceiling(k):
         dim = 1 << k
@@ -349,21 +392,23 @@ def unified_eta_bounds(W, eta, *, delta=Fraction(1, 2), eps=Fraction(1, 2), D0=1
         "width": W,
         "eta": eta_q,
         "stabilizer_fidelity_upper": f_upper,
+        "stabilizer_fidelity_upper_exact": f_upper_exact,
         "stabilizer_extent_lower": extent_lower,
+        "stabilizer_extent_lower_exact": extent_lower_exact,
         "optimal_cut": cut,
         "purity_upper_exact": purity_upper,
-        "mps_bond_lower": float(mps_exact_lower),
-        "mps_approx_bond_lower": float(mps_approx_lower),
+        "mps_bond_lower": _safe_float_lower(mps_exact_lower),
+        "mps_approx_bond_lower": _safe_float_lower(mps_approx_lower),
         "mps_bond_lower_exact": mps_exact_lower,
         "mps_approx_bond_lower_exact": mps_approx_lower,
         "balanced_cut": bal_cut,
         "balanced_purity_upper_exact": bal_purity_upper,
-        "balanced_mps_bond_lower": float(bal_mps_exact_lower),
-        "balanced_mps_approx_bond_lower": float(bal_mps_approx_lower),
+        "balanced_mps_bond_lower": _safe_float_lower(bal_mps_exact_lower),
+        "balanced_mps_approx_bond_lower": _safe_float_lower(bal_mps_approx_lower),
         "balanced_l1_squared_upper_exact": bal_l1_sq_upper,
         "balanced_marginal_l1_upper": bal_l1_upper,
         "gaussian_degree_p": best_p,
-        "approx_gaussian_rank_lower": float(g_rank),
+        "approx_gaussian_rank_lower": _safe_float_lower(g_rank),
         "approx_gaussian_rank_exact": g_rank,
         "delta": float(delta_q),
         "eps": float(eps_q),

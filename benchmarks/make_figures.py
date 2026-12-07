@@ -64,7 +64,7 @@ def write_welch_figure_tex(endpoint_row):
     n_samples = endpoint_row.get("n_samples", 21)
 
     tex = (
-        "% Figure 2: Extended Welch polynomial-regime scaling (n = 5..61) under one uniform uncached protocol.\n"
+        "% Figure 2: Extended Welch polynomial-regime scaling (n = 5..61) under one uniform fresh-label protocol.\n"
         "\\begin{tikzpicture}\n"
         "  \\pgfplotsset{\n"
         "    height=6.0cm, xmin=5, xmax=63, xtick={5,15,25,35,45,55,61},\n"
@@ -78,7 +78,7 @@ def write_welch_figure_tex(endpoint_row):
         "  \\begin{semilogyaxis}[\n"
         "    name=leftplot, width=0.49\\textwidth, ymin=0.015, ymax=8e13,\n"
         "    xlabel={Qubits $n$}, ylabel={Wall-clock time (ms)},\n"
-        "    title={(a) Welch timings ($a=3$, uniform uncached)}\n"
+        "    title={(a) Welch timings ($a=3$, fresh labels)}\n"
         "  ]\n"
         "    \\addplot[apscrimson,very thick,mark=square*,mark size=1.6pt]\n"
         "      table[x=n,y=direct_ms] {figures/welch_a3.dat};\n"

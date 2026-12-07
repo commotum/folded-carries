@@ -106,7 +106,7 @@ imported library declarations across all 26 declaration-bearing modules** with
 zero `sorry`, `admit`, `axiom`, `native_decide`, or `unsafe` usages, depending
 strictly on the standard Lean kernel axioms `[propext, Classical.choice,
 Quot.sound]`. See Sec. IV B and Table IV of the current focused manuscript
-(`v8`) for the scoped 11-module / 879-declaration (25 named theorems, 516
+(`v9`) for the scoped 11-module / 879-declaration (25 named theorems, 516
 reachable project declarations) manuscript subset inside the full 26-module
 repository library.
 
