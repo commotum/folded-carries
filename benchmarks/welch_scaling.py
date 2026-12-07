@@ -182,7 +182,7 @@ def run_welch_row(n, a, *, direct_max_n=31, n_samples=5, seed_base=503068):
         "direct_cpp_ms": round(direct_ms, 3) if direct_ms is not None else None,
         "walsh_y5": w_target,
         "verification": verification_mode,
-        "separation_delta_0p5": sep,
+        "separation": sep,
     }
     return row
 

@@ -105,8 +105,9 @@ A clean build completes in ~13 seconds (31 Lake jobs) and audits **1,743
 imported library declarations across all 26 declaration-bearing modules** with
 zero `sorry`, `admit`, `axiom`, `native_decide`, or `unsafe` usages, depending
 strictly on the standard Lean kernel axioms `[propext, Classical.choice,
-Quot.sound]`. See Table V of the manuscript for the exact mapping between
-instantiated theorems, algebraic identities, and conditional core inequalities.
+Quot.sound]`. See Table III of the current focused manuscript (`v5`) for the
+scoped 11-module / 879-declaration (22 named theorems, 477 reachable project
+declarations) Welch subset inside the full 26-module repository library.
 
 ## Build the paper
 
@@ -129,7 +130,7 @@ latexmk -pdf -interaction=nonstopmode -halt-on-error folded_carries.tex
 - `lean/` — zero-dependency Lean 4.32 formalization (`CharacterSumProofs`,
   `1,743` checked imported declarations across `26` modules).
 - `paper/` — REVTeX 4.2 manuscript (`folded_carries.tex`), BibTeX database
-  (`refs.bib`), vector figures (`figures/`), archived v1–v4 draft snapshots
+  (`refs.bib`), vector figures (`figures/`), archived v1–v5 draft snapshots
   (`drafts/`), PRX Quantum popular summary (`popular_summary.txt`), and
   compiled PDF (`folded_carries.pdf`).
 - `CITATION.cff` — software and article citation metadata.

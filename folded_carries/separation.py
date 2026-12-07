@@ -335,7 +335,8 @@ def unified_eta_bounds(W, eta, *, delta=Fraction(1, 2), eps=Fraction(1, 2), D0=1
     bal_l1_sq_upper = ((1 << (2 * bal_cut)) - 1) * eta_q
     bal_l1_upper = marginal_l1_upper_bound(bal_cut, eta_q)
 
-    best_p, g_rank = 1, Fraction(0)
+    best_p = 0
+    g_rank = approx_gaussian_rank_lower_bound(W, 0, eta=eta_q, delta=delta_q, D0=D0)
     for p_cand in range(1, max(1, W // 2) + 1):
         if 2 * p_cand > W:
             break

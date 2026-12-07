@@ -1,105 +1,65 @@
-% Figure 1: Geometric interpretation of folded 2-adic cyclic carries (pure vector TikZ).
+% Figure 1: Geometric interpretation of folded 2-adic cyclic carries (two-panel pure vector TikZ).
 \begin{tikzpicture}[
-  >=stealth,
-  font=\footnotesize,
-  nodeblue/.style={circle, draw=apsnavy, fill=apsnavy!12, thick, minimum size=15pt, inner sep=1pt},
-  nodered/.style={circle, draw=apscrimson, fill=apscrimson!12, thick, minimum size=15pt, inner sep=1pt},
-  nodedelta/.style={circle, draw=apsteal, fill=apsteal!18, thick, minimum size=15pt, inner sep=1pt},
-  chord/.style={draw=apscrimson!75, thick, dashed},
-  localstep/.style={draw=apsnavy, thick, ->},
-  seam/.style={draw=apsteal, very thick, ->}
+  >=stealth, font=\footnotesize,
+  bit/.style={circle,thick,minimum size=16pt,inner sep=0pt},
+  first/.style={bit,draw=apsnavy,fill=apsnavy!10},
+  second/.style={bit,draw=apscrimson,fill=apscrimson!10},
+  tail/.style={bit,draw=apsteal,fill=apsteal!12},
+  chord/.style={thick,dashed,draw=apscrimson!75},
+  carryarrow/.style={thick,->},
+  heading/.style={font=\small\bfseries}
 ]
-  % ---- Panel (a): Unfolded Frobenius circle (n = 9 = 2*4 + 1) ----
-  \begin{scope}[shift={(0,0)}]
-    \node[anchor=center, font=\small\bfseries] at (0, 2.35) {(a) Frobenius circle ($n=2h+1$)};
-    \draw[draw=black!25, thick] (0,0) circle (1.55cm);
-    \foreach \k in {0,...,3} {
-      \pgfmathsetmacro{\ang}{90 - 40*\k}
-      \node[nodeblue] (c\k) at (\ang:1.55cm) {$\k$};
+  \begin{scope}[shift={(2.2,0)}]
+    \node[heading] at (0,2.25) {(a) Frobenius circle};
+    \draw[gray] (0,0) circle[radius=1.52cm];
+    \foreach \i in {0,...,8}{
+      \pgfmathsetmacro{\ang}{90-40*\i}
+      \coordinate (p\i) at (\ang:1.52cm);
     }
-    \foreach \k in {4,...,7} {
-      \pgfmathsetmacro{\ang}{90 - 40*\k}
-      \node[nodered] (c\k) at (\ang:1.55cm) {$\k$};
-    }
-    \pgfmathsetmacro{\ang}{90 - 40*8}
-    \node[nodedelta] (c8) at (\ang:1.55cm) {$8$};
-
-    % Antipodal chords i <-> i+h (h=4)
-    \draw[chord] (c0) -- (c4);
-    \draw[chord] (c1) -- (c5);
-    \draw[chord] (c2) -- (c6);
-    \draw[chord] (c3) -- (c7);
-    \draw[chord, draw=apsteal!85] (c8) -- (c3);
-
-    \node[align=center, font=\scriptsize, text=black!75] at (0,-2.18)
-      {Welch $d = 2^h + 3$ links antipodal slots\\[-1pt]
-       Curve genus $g = 2^{h-1}+1$ (exponential)};
+    \foreach \i/\j in {0/4,1/5,2/6,3/7}
+      \draw[chord] (p\i) -- (p\j);
+    \draw[chord,draw=apsteal] (p8) -- (p3);
+    \foreach \i in {0,...,3} \node[first] at (p\i) {$\i$};
+    \foreach \i in {4,...,7} \node[second] at (p\i) {$\i$};
+    \node[tail] at (p8) {$8$};
+    \node at (0,-2.04) {$i\longleftrightarrow i+h\pmod n$};
   \end{scope}
 
-  % ---- Arrow between (a) and (b) ----
-  \draw[->, very thick, draw=black!65] (2.15, 0.05) -- node[above, font=\scriptsize\bfseries] {fold mod $h$} (3.45, 0.05);
+  \draw[carryarrow,draw=black!65] (4.35,0) --
+    node[above,font=\scriptsize]{fold} (5.65,0);
 
-  % ---- Panel (b): Folded b=2 twisted cylinder ----
-  \begin{scope}[shift={(6.85,0)}]
-    \node[anchor=center, font=\small\bfseries] at (0.15, 2.35) {(b) Folded $b=2$ cylinder ($\delta=1$)};
+  \begin{scope}[shift={(6.25,0)}]
+    \node[heading] at (3.85,2.25) {(b) Two folded strands};
+    \node (in0) at (0,.60) {$a_0$};
+    \node (in1) at (0,-.75) {$a_1$};
 
-    % Strand 0 (top)
-    \node[anchor=east, font=\scriptsize\bfseries, text=apsnavy] at (-2.05, 0.85) {Strand $0$};
-    \foreach \s in {0,...,3} {
-      \pgfmathsetmacro{\x}{-1.6 + 1.15*\s}
-      \node[nodeblue] (t\s) at (\x, 0.85) {$\s$};
-    }
-    % Strand 1 (bottom)
-    \node[anchor=east, font=\scriptsize\bfseries, text=apscrimson] at (-2.05, -0.55) {Strand $1$};
-    \foreach \s in {0,...,3} {
-      \pgfmathsetmacro{\x}{-1.6 + 1.15*\s}
-      \pgfmathtruncatemacro{\lbl}{\s + 4}
-      \node[nodered] (b\s) at (\x, -0.55) {\lbl};
-    }
-    % Tail node delta = 1 folded into slot 0
-    \node[nodedelta] (tail) at (-1.6, 1.65) {$8$};
-    \draw[->, thick, draw=apsteal] (tail) -- (t0);
+    % Dashed frame highlighting slot 0 (receiving remainder bit 8)
+    \draw[dashed,rounded corners=5pt,draw=apsteal!70,fill=apsteal!4]
+      (1.03,-1.18) rectangle (1.87,1.03);
 
-    % Local horizontal carry steps inside each strand
-    \foreach \s [evaluate=\s as \sn using int(\s+1)] in {0,1,2} {
-      \draw[localstep] (t\s) -- (t\sn);
-      \draw[localstep, draw=apscrimson] (b\s) -- (b\sn);
+    \foreach \s in {0,...,3}{
+      \pgfmathsetmacro{\col}{1.45+1.42*\s}
+      \pgfmathtruncatemacro{\val}{4+\s}
+      \node[first]  (t\s) at (\col,.60) {$\s$};
+      \node[second] (b\s) at (\col,-.75) {$\val$};
+      \draw[<->,draw=black!55] (t\s) -- (b\s);
     }
-    % Local vertical antipodal couplings (now distance 0!)
-    \foreach \s in {0,...,3} {
-      \draw[thick, draw=black!50, <->] (t\s) -- (b\s);
+    \foreach \i/\j in {0/1,1/2,2/3}{
+      \draw[carryarrow,draw=apsnavy] (t\i) -- (t\j);
+      \draw[carryarrow,draw=apscrimson] (b\i) -- (b\j);
     }
 
-    % Twisted Mobius seam from slot h-1 back to slot 0
-    \draw[seam, rounded corners=6pt]
-      (t3.east) -- ++(0.42, 0) -- ++(0, -1.95) -- ++(-4.65, 0) |- (b0.west);
-    \draw[seam, draw=apsnavy, rounded corners=6pt]
-      (b3.east) -- ++(0.68, 0) -- ++(0, 1.95) -- ++(-0.35, 0)
-      node[midway, right, font=\scriptsize, text=apsnavy, align=left] {$\times 2^\delta$};
-    \draw[seam, draw=apsnavy, dashed, rounded corners=6pt]
-      (2.53, 1.40) -- (-2.18, 1.40) -- (-2.18, 0.85) -- (t0.west);
+    \node[tail] (tailbit) at (1.45,1.62) {$8$};
+    \draw[carryarrow,draw=apsteal] (tailbit) -- (1.45,1.03);
 
-    \node[align=center, font=\scriptsize, text=black!75] at (0.2, -2.18)
-      {Local digit carry: $c_{i+1} = (c_i + e_i)/2$\\[-1pt]
-       Twisted seam: $(c_0, c_1) \mapsto (c_1, 2^\delta c_0)$};
-  \end{scope}
+    \node (out0) at (7.05,.60) {$a_1$};
+    \node (out1) at (7.05,-.75) {$2a_0$};
+    \draw[carryarrow,draw=apsnavy] (in0) -- (t0);
+    \draw[carryarrow,draw=apscrimson] (in1) -- (b0);
+    \draw[carryarrow,draw=apsnavy] (t3) -- (out0);
+    \draw[carryarrow,draw=apscrimson] (b3) -- (out1);
 
-  % ---- Panel (c): Unified (b, h, delta) families box ----
-  \begin{scope}[shift={(13.25, 0)}]
-    \node[anchor=center, font=\small\bfseries] at (0.15, 2.35) {(c) Folded-carry families};
-    \node[draw=black!30, rounded corners=4pt, fill=black!2, inner sep=6pt, anchor=center] at (0.15, 0.15) {
-      \begin{tabular}{@{}l@{\;\;}c@{\;\;}l@{}}
-        \textbf{Family} & $(b,\delta)$ & \textbf{Stencil} \\
-        \hline
-        Laurent / Teich & $(1,0)$ & $(d),(1),(-1)$ \\
-        Welch ($2h{+}1$) & $(2,1)$ & $(3,1)$ \\
-        Niho~1 ($4h{+}1$) & $(4,1)$ & $(-1,1,1,0)$ \\
-        Niho~2 ($4h{+}3$) & $(4,3)$ & $(-1,0,2,4)$ \\
-        Dobbertin ($5h$) & $(5,0)$ & $(-1,1,1,1,1)$ \\
-      \end{tabular}
-    };
-    \node[align=center, font=\scriptsize, text=black!75] at (0.15, -2.18)
-      {Closure iff $(2^{bh+\delta}-1) \mid \sum_{j=0}^{b-1} 2^{jh} E_j$\\[-1pt]
-       Unique signed carry path (Lean~4 verified)};
+    \node at (3.52,-1.83)
+      {$c^{(0)}=(a_0,a_1)\qquad c^{(h)}=(a_1,2a_0)$};
   \end{scope}
 \end{tikzpicture}
