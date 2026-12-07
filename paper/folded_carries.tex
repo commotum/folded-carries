@@ -148,11 +148,11 @@ already forces all three exponential resource lower bounds, while
 fixed-genus ($g=3$) point counting~\cite{LauderWanAS2002} computes
 its amplitudes in polynomial time and the Weil bound gives exact Born
 sampling in $36$ expected proposals (Sec.~\ref{sec:separation}).
-General point-counting complexity bounds scale with ordinary degree
-or geometric data~\cite{LauderWanAS2002,LauderWan2008,Harvey2015};
-folded carries bypass that degree-and-genus growth, preserving
-deterministic polynomial-time evaluation and two-proposal exact
-sampling even as both $d=2^h+3$ and $g=2^{h-1}+1$ grow exponentially.
+Standard Artin--Schreier point-counting complexity bounds scale
+polynomially in ordinary degree~\cite{LauderWanAS2002}; folded
+carries bypass that degree-and-genus growth, preserving deterministic
+polynomial-time evaluation and two-proposal exact sampling even as
+both $d=2^h+3$ and $g=2^{h-1}+1$ grow exponentially.
 
 \paragraph*{Relation to prior work.}
 Table~\ref{tab:prior-delta} summarizes how our results build on prior
@@ -214,20 +214,22 @@ code-compiled circuits with large magic and non-Gaussianity that
 admit efficient physical matrix-product-state (MPS) simulation for
 efficiently representable encoded inputs, alongside an exact
 phase-polynomial backend for monomial
-subfamilies~\cite{DegerEtAl2026}. Here a single invariant
-$\eta(\psi)$ establishes exponential stabilizer extent, exponential
-approximate physical MPS bond dimension across every balanced cut,
-and exponential approximate and border fermionic-Gaussian rank in
-every Jordan--Wigner ordering on the same varying, non-product Welch
-family (Theorems~\ref{thm:unified-eta} and~\ref{thm:separation}).
-
-Sections~\ref{sec:folded} and~\ref{sec:separation} present the
-folded-carry algorithm, circulant rigidity, Welch, Niho, and Dobbertin
-applications, and the Welch resource separations (with complete proofs
-in Appendices~\ref{app:folded} and~\ref{app:separation});
-Sec.~\ref{sec:benchmarks} gives scaling benchmarks through $n=61$ and
-the scoped Lean~4.32 verification (Sec.~\ref{sec:lean});
-Sec.~\ref{sec:discussion} lists three open problems.
+subfamilies~\cite{DegerEtAl2026}. On the classical-simulation side,
+Zhang and Zhang gave efficient $1/\poly(n)$ additive-error amplitude
+estimation and logarithmic-marginal sampling for diagonal
+magic-depth-one circuits while exact or multiplicative-error
+simulation remains hard in general~\cite{ZhangZhang2025}; nonzero
+Welch amplitudes have magnitude $2^{-(n-1)/2}$ (far below
+$1/\poly(n)$ additive precision), where folded carries deliver exact
+signed amplitudes and exact full-distribution Born sampling.
+Similarly, Camillo \emph{et al.}\ used symmetry reductions to
+accelerate stabilizer-extent optimization for real-diagonal and
+multicontrolled-phase unitaries~\cite{CamilloEtAl2026}, whereas Welch
+states have exponential stabilizer extent itself alongside
+exponential approximate physical MPS bond dimension (every balanced
+cut) and exponential approximate and border fermionic-Gaussian rank
+(every Jordan--Wigner ordering; Theorems~\ref{thm:unified-eta}
+and~\ref{thm:separation}).
 
 \section{Folded 2-Adic Cyclic Carries and the Welch Collapse}
 \label{sec:folded}
@@ -753,11 +755,12 @@ any $\GL(n,\F_2)$ coordinate permutation.
 
 \begin{remark}[Scope of the resource bounds]
 \label{rem:scope}
-(1) Exponential stabilizer extent implies that the extent-based
-simulation guarantee of Ref.~\cite{BravyiEtAl2019} yields no
-polynomial bound for Welch states, whereas superpolynomial lower
-bounds on unrestricted exact or approximate stabilizer rank remain
-open.
+(1) Exponential stabilizer extent implies that extent-based
+simulation guarantees~\cite{BravyiEtAl2019}---even when stabilizer
+decompositions are optimized via symmetry
+reductions~\cite{CamilloEtAl2026}---yield no polynomial bound for
+Welch states, whereas superpolynomial lower bounds on unrestricted
+exact or approximate stabilizer rank remain open.
 (2) Whereas the code-compiled circuits of Ref.~\cite{DegerEtAl2026}
 admit efficient physical MPS simulation for efficiently representable
 encoded inputs, Welch states force exponential approximate physical
@@ -1008,33 +1011,30 @@ radical-count, and sign-reversal hypotheses.
 \end{itemize}
 
 \emph{Boundary with manuscript proofs.}
-All remaining steps are proved in this manuscript using the cited
+All remaining steps are proved in the manuscript using the cited
 Welch, Niho, and Dobbertin spectral theorems and the Weil bound:
-Sec.~\ref{sec:folded} justifies the trace-dual map $\beta=G^{-1}y$;
-Appendix~\ref{app:folded} proves Teichm\"uller torus contraction,
-factorial guard-bit recovery, DP complexity, circulant rigidity (using
-graph-minor treewidth monotonicity), characteristic-zero Welch moment
-vanishing, signed reconstruction, support counting, and exact Welch
-and Dobbertin sampling; and Appendix~\ref{app:separation} supplies the
-physical stabilizer-projector and Pauli identifications, Schmidt
-capture, Majorana-orbit construction and border-rank extension,
-prefix-cut optimization, and the two-copy sharpness counterexample.
+Sec.~\ref{sec:folded} proves invertibility of $G$;
+Appendix~\ref{app:folded} proves torus contraction, factorial
+recovery, DP complexity, circulant rigidity (using minor monotonicity
+of treewidth), Welch moment vanishing, sign/support recovery, and
+exact Welch and Dobbertin sampling; Appendix~\ref{app:separation}
+proves the physical Pauli/stabilizer identifications, Schmidt capture,
+Majorana-orbit and border-rank bounds, prefix-cut optimization, and
+the two-copy sharpness counterexample.
 
 \section{Discussion and Open Problems}\label{sec:discussion}
 
-We have shown that the signed Welch exponential sum
+We proved that the signed Welch sum
 $W_n(a,\beta)=\sum_{x\in\F_{2^n}}(-1)^{\Tr(ax^{2^h+3}+\beta x)}$ is
 computable exactly in deterministic $\poly(n)$ bit operations despite
-exponential degree and Artin--Schreier curve genus, while the
-corresponding Welch phase circuits simultaneously force exponential
-stabilizer extent, exponential approximate physical MPS bond dimension
-in every qubit ordering, and exponential approximate and border
-fermionic-Gaussian rank in every Jordan--Wigner ordering. Together
-with circulant rigidity and the Niho and Dobbertin applications, this
-establishes compact radix folding as both a new polynomial-time
-algorithm for exponential-genus character sums and a distinct
-arithmetic regime of exact classical simulation. Three problems remain
-open:
+exponential degree and curve genus, while Welch phase circuits force
+exponential stabilizer extent, approximate physical MPS bond
+dimension (every qubit ordering), and approximate and border
+fermionic-Gaussian rank (every Jordan--Wigner ordering). Paired with
+circulant rigidity and the Niho and Dobbertin applications, compact
+radix folding establishes both a polynomial-time algorithm for
+exponential-genus character sums and a distinct arithmetic regime of
+exact classical simulation. Three problems remain open:
 \begin{enumerate}
   \item Can one prove a superpolynomial lower bound on unrestricted
   exact or approximate stabilizer rank for Welch states, beyond the
@@ -1045,33 +1045,29 @@ open:
   \item Since Proposition~\ref{prop:rigidity} characterizes
   bounded-width occurrence presentations of univariate trace sums,
   which phase families outside radix folding admit low-width exact
-  evaluation via multiplicative changes of variables or multivariate
-  carry graphs?
+  evaluation via multiplicative pullbacks or multivariate carry
+  graphs?
 \end{enumerate}
 
 \begin{acknowledgments}
 The author thanks the developers of Lean~4 for an offline-capable
-proof kernel that made zero-dependency verification practical.
-\emph{AI usage disclosure:} In accordance with APS author guidelines,
+proof kernel. \emph{AI usage disclosure:} Per APS author guidelines,
 large language models (\mbox{OpenAI} Codex / GPT and Google Gemini /
-Antigravity) were used extensively as research, coding,
-formalization, mathematical-audit, and manuscript-drafting assistants
-under the author's direction. All mathematical claims were
-independently verified by the author, core algebraic and separation
-results were machine-checked in Lean~4.32, and all numerical tables
-and figures reflect deterministic verification checks, seeded
-sampling draws, and observed single-threaded timings.
+Antigravity) assisted extensively with research, coding,
+formalization, mathematical audits, and manuscript drafting under the
+author's direction. All claims were independently verified by the
+author, core algebraic and separation steps were machine-checked in
+Lean~4.32, and all tables and figures reflect deterministic checks,
+seeded draws, and observed single-threaded timings.
 \end{acknowledgments}
 
 \section*{Data and Code Availability}
 The \texttt{folded-carries} repository~\cite{PetersonFoldedCarries2026}
-contains the Python~3.13 and C++17 implementation, the scaling
-harness (\nolinkurl{benchmarks/welch_scaling.py}), the figure
-generator (\nolinkurl{benchmarks/make_figures.py}), the archived
-measurements (\nolinkurl{benchmarks/welch_scaling.json}), the
-standalone verifier (\nolinkurl{verify.py}, $9{,}778$ deterministic
-checks), and the zero-dependency Lean~4.32.0 library ($1{,}743$
-declarations across $26$ modules).
+provides the Python~3.13 / C++17 implementation, benchmark harness
+(\nolinkurl{benchmarks/welch_scaling.py}, \nolinkurl{make_figures.py},
+\nolinkurl{welch_scaling.json}), standalone verifier
+(\nolinkurl{verify.py}, $9{,}778$ checks), and zero-dependency
+Lean~4.32.0 library ($1{,}743$ declarations, $26$ modules).
 
 \appendix
 \section{Proofs of Theorem~\ref{thm:folded}, Propositions~\ref{prop:rigidity} and~\ref{prop:dobbertin}, and Corollary~\ref{cor:welch}}
@@ -1729,9 +1725,7 @@ Since $B_p(W)\le(p+1)\binom{W}{p}$ and $B_p(2W)\ge\binom{2W}{p}$, we
 obtain $B_p(2W)/B_p(W)\ge2^p/(p+1)$ (including $p=0$). With binary
 entropy $H_2(x)=-x\log_2 x-(1-x)\log_2(1-x)$ and $z=x/(1-x)$ for
 $0<x<1/2$, the binomial theorem gives
-\[
-  B_{\lfloor Nx\rfloor}(N)\le z^{-Nx}(1+z)^N=2^{NH_2(x)} .
-\]
+$B_{\lfloor Nx\rfloor}(N)\le z^{-Nx}(1+z)^N=2^{NH_2(x)}$.
 Given any $c>0$, choosing $0<\alpha\le1/2$ with $2H_2(\alpha/2)<c$
 and setting $p=\lfloor\alpha W\rfloor$ gives $M\eta\to0$ whenever
 $\eta\le2^{-cW}$, so Eq.~\eqref{eq:gauss-rank-lb} yields
@@ -1758,10 +1752,7 @@ quadratic products from unordered pairs in $I$; polarizing gives
 \end{equation}
 Applying trace invariance under $\sigma^{-j}$ yields
 $B_u(ux,uy)=\Tr(yL(x))$, where
-\[
-  L(x)=\sum_{\substack{i,j\in I\\i\ne j}}
-            \sigma^{-j}(A)\sigma^{i-j}(x).
-\]
+$L(x)=\sum_{i,j\in I,\,i\ne j}\sigma^{-j}(A)\sigma^{i-j}(x)$.
 Because the trace pairing is nondegenerate (for $v\ne0$, $y=v^{-1}$
 gives $\Tr(vy)=1$ in odd degree), multiplication by $u$ identifies
 $\ker L$ with $\operatorname{rad}B_u$. In $\sigma^3\circ L$, every
@@ -1788,11 +1779,9 @@ $y\mapsto\sigma(y)-y$ has one-dimensional kernel $\F_2$, the preimage
 of $\ker Q$ has dimension at most $1+\dim\ker Q\le m$; invertibility
 of multiplication by $z$ completes the induction.
 
-Since $\sigma^3$ is bijective, $\dim\operatorname{rad}B_u\le6$. Every
-nonzero binary alternating form admits a hyperbolic pair spanning a
-nondegenerate plane, so iteratively splitting off orthogonal
-complements shows that $\rank(B_u)$ is even. Because $n$ is odd, the
-nullity is odd and therefore at most five, proving
+Since $\sigma^3$ is bijective, $\dim\operatorname{rad}B_u\le6$.
+Iteratively splitting off hyperbolic pairs shows $\rank(B_u)$ is even;
+since $n$ is odd, the nullity is odd and at most five, proving
 $\rank(B_u)\ge n-5$.
 
 Writing $\ell_v(x)=v\cdot x$ in binary coordinates with
@@ -1816,26 +1805,23 @@ $y=x+t$ gives
 since the inner character sum equals $q$ on $\operatorname{rad}B_u$
 and zero outside. Thus $\eta(\psi_n)\le2^{5-n}=32\,2^{-n}=\eta_n$.
 
-Substituting $\eta_n$ into Theorem~\ref{thm:unified-eta} yields
+Substituting $\eta_n$ into Theorem~\ref{thm:unified-eta} gives
 Eq.~\eqref{eq:sep-extent}. At any balanced cut ($k=h$),
-$\eta_n2^{2h}=16$, so $U_h=2^{-h}(17-32\,2^{-n})$, proving
-Eq.~\eqref{eq:sep-mps}: $U_h$ equals $67/32$ at $n=7$ and $271/256$ at
-$n=9$ (where $\min\{1,U_h\}$ is active) and $U_h<17/32<1$ for
-$n\ge11$, so for all $n\ge7$ the bound is at least
-$(1-\varepsilon^2)^2\,2^h/17$.
+$\eta_n2^{2h}=16$ gives $U_h=2^{-h}(17-32\,2^{-n})$ and
+Eq.~\eqref{eq:sep-mps}: $U_h$ is $67/32$ ($n=7$) and $271/256$
+($n=9$), where $\min\{1,U_h\}$ is active, and $U_h<17/32<1$ for
+$n\ge11$, giving at least $(1-\varepsilon^2)^2\,2^h/17$ for all
+$n\ge7$.
 
 For Eq.~\eqref{eq:sep-gauss}, take $W=n$, $\eta=\eta_n$, and
-$p=\lfloor n/5\rfloor$. Because $2H_2(1/10)<1$ (equivalently
-$10^{10}<32\cdot9^9$), we have $M\le2^{2nH_2(1/10)}<2^n$, whence
-$1+(M-1)\eta_n\le33$. For $1\le j\le p$,
-$\binom{n}{j-1}/\binom{n}{j}=j/(n-j+1)\le1/4$, so geometric
-summation gives $B_p(n)\le(4/3)\binom{n}{p}$ and hence
-$M/B_p(n)\ge(3/4)2^p$. Using $2^p\ge2^{n/5}/2$ in
-Eq.~\eqref{eq:sep-gauss} establishes
-$\underline r_\delta\ge(1-\delta^2)^2\,2^{n/5}/88$. Finally,
-Clifford invariance transfers all three bounds to
-$H^{\otimes n}\ket{\psi_n}$ and to every $\GL(n,\F_2)$ coordinate
-permutation.
+$p=\lfloor n/5\rfloor$. Since $2H_2(1/10)<1$ ($10^{10}<32\cdot9^9$),
+$M\le2^{2nH_2(1/10)}<2^n$ and $1+(M-1)\eta_n\le33$. For $1\le j\le p$,
+$\binom{n}{j-1}/\binom{n}{j}=j/(n-j+1)\le1/4$, so
+$B_p(n)\le(4/3)\binom{n}{p}$ and $M/B_p(n)\ge(3/4)2^p$; using
+$2^p\ge2^{n/5}/2$ in Eq.~\eqref{eq:sep-gauss} gives
+$\underline r_\delta\ge(1-\delta^2)^2\,2^{n/5}/88$. Clifford
+invariance transfers all three bounds to $H^{\otimes n}\ket{\psi_n}$
+and any $\GL(n,\F_2)$ permutation.
 
 \bibliography{refs}
 \end{document}
