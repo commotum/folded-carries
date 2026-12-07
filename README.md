@@ -105,9 +105,9 @@ A clean build completes in ~13 seconds (31 Lake jobs) and audits **1,743
 imported library declarations across all 26 declaration-bearing modules** with
 zero `sorry`, `admit`, `axiom`, `native_decide`, or `unsafe` usages, depending
 strictly on the standard Lean kernel axioms `[propext, Classical.choice,
-Quot.sound]`. See Sec. IV B and Table II of the current focused manuscript
-(`v6`) for the scoped 11-module / 879-declaration (22 named theorems, 477
-reachable project declarations) Welch subset inside the full 26-module
+Quot.sound]`. See Sec. IV B and Table IV of the current focused manuscript
+(`v8`) for the scoped 11-module / 879-declaration (25 named theorems, 516
+reachable project declarations) manuscript subset inside the full 26-module
 repository library.
 
 ## Build the paper
