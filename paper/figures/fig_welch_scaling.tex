@@ -1,4 +1,4 @@
-% Figure 2: Extended Welch polynomial-regime scaling (n = 5..61) vs zero-RAM C++17 -O3 direct summation.
+% Figure 2: Extended Welch polynomial-regime scaling (n = 5..61) under one uniform uncached protocol.
 \begin{tikzpicture}
   \pgfplotsset{
     height=6.0cm, xmin=5, xmax=63, xtick={5,15,25,35,45,55,61},
@@ -12,30 +12,30 @@
   \begin{semilogyaxis}[
     name=leftplot, width=0.49\textwidth, ymin=0.015, ymax=8e13,
     xlabel={Qubits $n$}, ylabel={Wall-clock time (ms)},
-    title={(a) Welch timings ($a=3$)}
+    title={(a) Welch timings ($a=3$, uniform uncached)}
   ]
     \addplot[apscrimson,very thick,mark=square*,mark size=1.6pt]
       table[x=n,y=direct_ms] {figures/welch_a3.dat};
     \addlegendentry{Direct C++17 (measured)}
     \addplot[apscrimson,thick,dashed,mark=none,forget plot]
       table[x=n,y=direct_extrap_ms] {figures/welch_direct_extrap.dat}
-      node[pos=.64,sloped,above=1pt,inner sep=.5pt,
+      node[pos=.68,sloped,below=2pt,inner sep=.5pt,
            font=\scriptsize,text=apscrimson] {Extrap.\ $4\times$ per $+2$ qubits};
     \addplot[apsnavy,very thick,mark=triangle*,mark size=1.8pt]
-      table[x=n,y=tot_ms] {figures/welch_a3.dat};
-    \addlegendentry{Signed setup + query}
+      table[x=n,y=cold_ms] {figures/welch_a3.dat};
+    \addlegendentry{Cold setup + first query}
     \addplot[apsgold,very thick,mark=*,mark size=1.5pt]
-      table[x=n,y=query_ms] {figures/welch_a3.dat};
-    \addlegendentry{Signed query}
+      table[x=n,y=fresh_p50_ms] {figures/welch_a3.dat};
+    \addlegendentry{Fresh signed query (p50)}
     \addplot[apsteal,thick,mark=diamond*,mark size=1.8pt]
       table[x=n,y=samp_p50_ms] {figures/welch_a3.dat};
-    \addlegendentry{Born sample (median)}
+    \addlegendentry{Born sample (p50, 21 draws)}
     \draw[black!45,densely dotted] (axis cs:31,0.015) -- (axis cs:31,8e13);
     \node[anchor=south east,font=\tiny,text=apsnavy]
-      at (axis cs:61.5,1.5e4) {$6.40\text{ s}$};
+      at (axis cs:61.5,1.5e4) {$6.17\text{ s}$};
     \node[anchor=north east,font=\tiny,align=right] at (axis cs:61.5,60)
-      {\textcolor{apsgold!80!black}{$380\text{ ms}$ (signed)}\\[-1pt]
-       \textcolor{apsteal}{$145\text{ ms}$ (Born)}};
+      {\textcolor{apsgold!80!black}{$387\text{ ms}$ (fresh)}\\[-1pt]
+       \textcolor{apsteal}{$146\text{ ms}$ (Born)}};
   \end{semilogyaxis}
   \begin{semilogyaxis}[
     at={(leftplot.outer north east)}, anchor=outer north west, xshift=0.45cm,
@@ -58,7 +58,7 @@
     \node[anchor=east,font=\tiny,text=black!75]
       at (axis cs:60.5,4.5e18) {$2.31\times10^{18}$};
     \node[anchor=east,font=\tiny,text=apscrimson]
-      at (axis cs:60.5,2.2e9) {$5.37\times10^8$};
+      at (axis cs:60.5,2.2e9) {$5.37\times10^{8}$};
     \node[anchor=south east,font=\tiny,text=apsnavy]
       at (axis cs:61.5,8e4) {$44{,}380$};
     \node[anchor=north east,font=\tiny,text=apsteal]
