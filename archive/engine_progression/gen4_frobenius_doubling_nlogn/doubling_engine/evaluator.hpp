@@ -1,10 +1,12 @@
 #pragma once
 #include "ring.hpp"
+#include "checkpoint.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <exception>
 #include <map>
@@ -74,28 +76,32 @@ public:
         if (k < 0) throw std::invalid_argument("negative schedule size");
         return static_cast<unsigned>(k);
     }
+    void skip(size_t count) {
+        if (count > words_.size() - pos_) throw std::invalid_argument("truncated schedule");
+        pos_ += count;
+    }
     void finish() const {
         if (pos_ != words_.size()) throw std::invalid_argument("trailing schedule words");
     }
 };
 
 // The calling thread participates so the selected worker count is a hard limit.
-template<class Fn> void parallel(size_t count, unsigned workers, Fn fn) {
+template<class Fn> void parallel_indexed(size_t count, unsigned workers, Fn fn) {
     if (!count) return;
     workers = static_cast<unsigned>(std::min<size_t>(count,workers));
     if (workers <= 1) {
-        for (size_t i=0; i<count; ++i) fn(i);
+        for (size_t i=0; i<count; ++i) fn(i,0);
         return;
     }
     std::atomic<size_t> next{0};
     std::mutex lock;
     std::exception_ptr failure;
-    auto run = [&] {
+    auto run = [&](unsigned worker) {
         try {
             for (;;) {
                 size_t i = next.fetch_add(1, std::memory_order_relaxed);
                 if (i >= count) return;
-                fn(i);
+                fn(i,worker);
             }
         } catch (...) {
             next.store(count, std::memory_order_relaxed);
@@ -105,15 +111,26 @@ template<class Fn> void parallel(size_t count, unsigned workers, Fn fn) {
     };
     std::vector<std::thread> pool;
     try {
-        for (unsigned i=1; i<workers; ++i) pool.emplace_back(run);
+        for (unsigned i=1; i<workers; ++i) pool.emplace_back(run,i);
     } catch (...) {
         next.store(count);
         for (auto& worker : pool) worker.join();
         throw;
     }
-    run();
+    run(0);
     for (auto& worker : pool) worker.join();
     if (failure) std::rethrow_exception(failure);
+}
+
+template<class Fn> void parallel(size_t count, unsigned workers, Fn fn) {
+    parallel_indexed(count,workers,[&](size_t i,unsigned) { fn(i); });
+}
+
+// Amortize thread startup on tiny periods. At full scale every transform
+// qualifies for its own worker, including individual terminal batches.
+inline unsigned team_size(size_t jobs, size_t p, unsigned requested) {
+    const size_t jobs_per_worker = std::max<size_t>(1,8192/p);
+    return std::min<size_t>(requested,(jobs+jobs_per_worker-1)/jobs_per_worker);
 }
 
 using Recipe = std::vector<int>;
@@ -167,7 +184,7 @@ inline Slots weights(const PeriodRing& ring, const Slots& letters,
         for (size_t i=1;i<nodes.size();++i) if(nodes[i].depth==d) at_depth.push_back(i);
         for (size_t i : at_depth)
             products += !monomials[nodes[i].parent].is_scalar() && !letters[nodes[i].label].is_scalar();
-        parallel(at_depth.size(), threads, [&](size_t j) {
+        parallel(at_depth.size(), team_size(at_depth.size(),ring.p,threads), [&](size_t j) {
             size_t i = at_depth[j];
             monomials[i] = ring.multiply(monomials[nodes[i].parent],letters[nodes[i].label],mask,packed_binary);
         });
@@ -201,14 +218,14 @@ inline void intern_values(Slots& values) {
 }
 
 struct Operand {
-    Elem source, shifted;
+    Elem source;
     unsigned shift;
-    bool linear = false, product = false;
+    bool product = false;
     Spectrum transform;
     Packed packed;
 };
 struct Term {
-    int a, b;   // (-1,-1) is a scalar; (-1,b) is a linear term.
+    std::ptrdiff_t a, b;   // (-1,-1) is a scalar; (-1,b) is a linear term.
     unsigned weight;
     bool operator<(const Term& other) const {
         return std::tie(a,b,weight) < std::tie(other.a,other.b,other.weight);
@@ -222,11 +239,11 @@ inline Slots contract(const PeriodRing& ring, const Rows& rows, const Slots& lef
                       unsigned threads, unsigned kernel, Level& record, unsigned& selected,
                       bool terminal=false) {
     std::vector<Operand> ops;
-    std::unordered_map<const void*,int> ids[2];
+    std::unordered_map<const void*,std::ptrdiff_t> ids[2];
     auto index = [&](const Elem& e,unsigned side) {
         if (shift == 0) side = 0;
-        auto it = ids[side].emplace(e.identity(),static_cast<int>(ops.size()));
-        if (it.second) ops.push_back({e,{},side ? shift : 0,false,false,{},{}});
+        auto it = ids[side].emplace(e.identity(),static_cast<std::ptrdiff_t>(ops.size()));
+        if (it.second) ops.push_back({e,side ? shift : 0,false,{},{}});
         return it.first->second;
     };
     std::map<std::vector<Term>,size_t> distinct;
@@ -239,7 +256,7 @@ inline Slots contract(const PeriodRing& ring, const Rows& rows, const Slots& lef
         for (auto ij : row) {
             const auto& l = left.at(ij.first);
             const auto& r = right.at(ij.second);
-            int a=-1,b=-1;
+            std::ptrdiff_t a=-1,b=-1;
             unsigned w=1;
             if (l.is_scalar()) w *= l.scalar; else a = index(l,0);
             if (r.is_scalar()) w *= r.scalar; else b = index(r,1);
@@ -265,8 +282,7 @@ inline Slots contract(const PeriodRing& ring, const Rows& rows, const Slots& lef
             if (term.a>=0) {
                 ops[term.a].product = ops[term.b].product = true;
                 weighted_products += term.weight;
-                ++record.products;
-            } else if (term.b>=0) ops[term.b].linear = true;
+            }
         }
     }
 
@@ -285,70 +301,128 @@ inline Slots contract(const PeriodRing& ring, const Rows& rows, const Slots& lef
     if (weighted_products) record.kernel = selected = method;
     record.products = weighted_products;
     const bool ntt = method == 2;
-    parallel(ops.size(),threads,[&](size_t i) {
+    // A contraction owns all operand spectra. Finish and release this cache
+    // before any later level starts. Each transform writes its own buffer.
+    parallel(ops.size(),team_size(ops.size(),ring.p,threads),[&](size_t i) {
         auto& op = ops[i];
-        if (op.linear) op.shifted = ring.frob(op.source,op.shift);
         if (!op.product) return;
-        if (ntt) {
-            Coeff cyc;
-            ring.expand(op.source,op.shift,cyc);
-            ring.ntt.symmetric_forward(cyc,op.transform);
-        } else ring.expand_packed(op.source,op.shift,op.packed);
+        if (ntt) ring.forward(op.source,op.shift,op.transform);
+        else ring.expand_packed(op.source,op.shift,op.packed);
     });
     if (ntt) for (const auto& op : ops) record.forward += op.product;
-    size_t limit = ntt ? ring.ntt.max_terms(mask) : 0;
-    std::vector<uint32_t> inverse_counts(expressions.size());
-    Slots unique(expressions.size());
-    parallel(expressions.size(),threads,[&](size_t j) {
+    const size_t limit = ntt ? ring.ntt.max_terms(mask) : 1;
+    struct Job {
+        size_t dest, cost;
+        const std::vector<Term>* terms;
+    };
+    std::vector<Job> jobs;
+    std::deque<std::vector<Term>> pieces;
+    for (size_t j=0; j<expressions.size(); ++j) {
         const auto& expr = *expressions[j];
-        Elem accumulation = ring.scalar(0);
+        if (!terminal) {
+            size_t cost = 0;
+            for (const auto& term : expr) cost += term.a >= 0 ? term.weight : 0;
+            jobs.push_back({j,cost,&expr});
+            continue;
+        }
+        // A terminal row is much longer than a bulk row and there are at
+        // most two of them. Queue separate reconstruction batches (or packed
+        // products) so different workers can evaluate the same destination.
+        auto first = std::find_if(expr.begin(),expr.end(),[](const Term& t){return t.a>=0;});
+        if (first != expr.begin()) {
+            pieces.emplace_back(expr.begin(),first);
+            jobs.push_back({j,0,&pieces.back()});
+        }
+        size_t used = 0;
+        for (auto it=first; it!=expr.end(); ++it) {
+            unsigned remaining = it->weight;
+            while (remaining) {
+                if (!used) {
+                    pieces.emplace_back();
+                    jobs.push_back({j,0,&pieces.back()});
+                }
+                unsigned take = std::min<size_t>(remaining,limit-used);
+                pieces.back().push_back({it->a,it->b,take});
+                jobs.back().cost += take;
+                remaining -= take;
+                used += take;
+                if (used == limit) used = 0;
+            }
+        }
+    }
+    std::stable_sort(jobs.begin(),jobs.end(),[](const Job& a,const Job& b) {
+        return a.cost > b.cost;
+    });
+    struct Workspace {
+        Spectrum acc;
         Coeff cyclic;
         Packed binary, scratch;
-        Spectrum acc;
-        size_t batch = 0;
-        auto finish_batch = [&] {
-            if (cyclic.empty()) cyclic.assign(ring.p,0);
-            ring.ntt.symmetric_inverse_add(acc,cyclic,mask);
-            ++inverse_counts[j];
-            batch = 0;
+    };
+    const unsigned workers = team_size(jobs.size(),ring.p,threads);
+    std::vector<Workspace> work(workers);
+    Slots unique(expressions.size());
+    std::vector<Coeff> raw(terminal ? expressions.size() : 0);
+    for (auto& row : raw) row.resize(ring.p);
+    std::vector<std::mutex> sum_lock(raw.size());
+    std::vector<uint64_t> inverse_counts(jobs.size());
+    parallel_indexed(jobs.size(),workers,[&](size_t i,unsigned worker) {
+        const auto& job = jobs[i];
+        auto& ws = work[worker];
+        ws.cyclic.clear();
+        ws.binary.clear();
+        Elem accumulation = ring.scalar(0);
+        ProductBatch batch(limit);
+        auto flush = [&] {
+            ring.ntt.symmetric_inverse_add(ws.acc,ws.cyclic,mask);
+            ++inverse_counts[i];
         };
-        for (const Term& term : expr) {
+        for (const Term& term : *job.terms) {
             if (term.a < 0) {
                 if (term.b<0) accumulation = ring.scalar(term.weight);
-                else ring.add_scaled(accumulation,ops[term.b].shifted,term.weight,mask);
-            } else if (ntt) {
-                for (unsigned k=0;k<term.weight;++k) {
-                    ring.ntt.symmetric_mac(acc,ops[term.a].transform,ops[term.b].transform,batch==0);
-                    if (++batch == limit) finish_batch();
+                else {
+                    const auto& op = ops[term.b];
+                    ring.add_scaled(accumulation,ring.frob(op.source,op.shift),term.weight,mask);
                 }
+            } else if (ntt) {
+                for (unsigned k=0;k<term.weight;++k)
+                    batch.add([&](bool first) {
+                        ring.ntt.symmetric_mac(ws.acc,ops[term.a].transform,ops[term.b].transform,first);
+                    },flush);
             } else {
-                packed_mac(binary,ops[term.a].packed,ops[term.b].packed,ring.p,scratch);
+                packed_mac(ws.binary,ops[term.a].packed,ops[term.b].packed,ring.p,ws.scratch);
             }
         }
-        if (batch) finish_batch();
+        batch.finish(flush);
         if (terminal) {
-            // Keep the full raw nonlinear result until the complete sum is
-            // checked. For higher even types this tests every member of each
-            // coset, including slots not selected by normal compression.
-            Coeff raw;
-            ring.expand(accumulation,0,raw);
-            if (!binary.empty()) {
-                for (uint32_t i=0;i<ring.p;++i)
-                    raw[i] ^= (binary[i/64] >> (i%64)) & 1;
-            } else if (!cyclic.empty()) {
-                for (uint32_t i=0;i<ring.p;++i) raw[i]=(raw[i]+cyclic[i]) & mask;
+            // Linear terms form a separate job. Each complete raw partial
+            // contributes once. Addition mod 8 and XOR are order-independent.
+            if (job.cost == 0) ring.expand(accumulation,0,ws.cyclic);
+            std::lock_guard<std::mutex> hold(sum_lock[job.dest]);
+            auto& sum = raw[job.dest];
+            if (!ws.binary.empty()) {
+                for (size_t k=0;k<sum.size();++k) sum[k] ^= (ws.binary[k/64]>>(k%64)) & 1;
+            } else {
+                for (size_t k=0;k<sum.size();++k) sum[k]=(sum[k]+ws.cyclic[k]) & mask;
             }
-            const uint8_t common = raw[1];
-            if (!std::all_of(raw.begin()+1,raw.end(),[common](uint8_t x){return x==common;}))
-                throw std::logic_error("terminal cyclic coefficients failed scalar descent");
-            unique[j]=ring.scalar((unsigned(raw[0])-common) & mask);
-            return;
+        } else {
+            if (!ws.binary.empty())
+                ring.add_scaled(accumulation,ring.compress_packed(ws.binary),1,mask);
+            if (!ws.cyclic.empty())
+                ring.add_scaled(accumulation,ring.compress(ws.cyclic,mask),1,mask);
+            unique[job.dest] = std::move(accumulation);
         }
-        if (!binary.empty()) ring.add_scaled(accumulation,ring.compress_packed(binary),1,mask);
-        if (!cyclic.empty()) ring.add_scaled(accumulation,ring.compress(cyclic,mask),1,mask);
-        unique[j] = std::move(accumulation);
     });
+    // Full cyclic descent includes all t members of each coset.
+    for (size_t j=0;j<raw.size();++j) {
+        const auto& row = raw[j];
+        const uint8_t common = row[1];
+        if (!std::all_of(row.begin()+1,row.end(),[common](uint8_t x){return x==common;}))
+            throw std::logic_error("terminal cyclic coefficients failed scalar descent");
+        unique[j]=ring.scalar((unsigned(row[0])-common) & mask);
+    }
     for (auto count : inverse_counts) record.inverse += count;
+    work.clear();
+    ops.clear();
     intern_values(unique);
     Slots out;
     out.reserve(dests.size());
@@ -359,12 +433,20 @@ inline Slots contract(const PeriodRing& ring, const Rows& rows, const Slots& lef
 
 inline Result evaluate(const PeriodRing& ring, const std::vector<int32_t>& plan,
                        bool signed_mode, const Elem& a_bits, const Elem& beta_bits,
-                       unsigned threads, unsigned kernel, unsigned max_levels=0) {
+                       unsigned threads, unsigned kernel, unsigned max_levels=0,
+                       const Checkpoint* checkpoint=nullptr) {
     using namespace eval_detail;
-    if (!threads || threads>16 || kernel>2)
+    if (!threads || threads>128 || kernel>2)
         throw std::invalid_argument("invalid worker count or multiplication method");
+    // Full-size Karatsuba calibration becomes superlinear and can cost much
+    // more than the NTT itself. Explicit packed mode remains available.
+    if (!kernel && ring.p >= (uint32_t(1)<<20)) kernel = 2;
     Reader in(plan);
     unsigned level_count = in.count(), bulk_count = in.count(), seam_count = in.count();
+    const int resume = checkpoint ? checkpoint->resume_idx : -1;
+    if (resume < -1 || (resume >= 0 && unsigned(resume) >= level_count) ||
+        (max_levels && resume >= 0 && unsigned(resume) >= max_levels))
+        throw std::invalid_argument("checkpoint level outside requested schedule");
     Result result;
     result.scheduled = in.count();
     result.kernel = signed_mode ? 2 : kernel;
@@ -384,14 +466,17 @@ inline Result evaluate(const PeriodRing& ring, const std::vector<int32_t>& plan,
     Elem b = signed_mode ? ring.lift(beta_bits) : beta_bits;
     result.products += signed_mode ? 2*(!a_bits.is_scalar()+!beta_bits.is_scalar()) : 0;
     Slots letters{a,b,ring.frob(a,h),ring.frob(b,h),ring.frob(a,2*h),ring.frob(b,2*h)};
-    Slots bulk_letters;
-    for (size_t j=0; j<4; ++j) bulk_letters.push_back(ring.frob(letters[j],1));
     bool packed_binary = !signed_mode && kernel == 1;
     if (!signed_mode && !kernel && !a.is_scalar() && !b.is_scalar()) {
         const auto costs = support_costs(ring.ntt,ring.p);
         packed_binary = costs.packed <= 2*costs.forward + costs.mac + costs.inverse;
     }
-    Slots local = weights(ring,bulk_letters,bulk_recipes,mask,threads,result.products,packed_binary);
+    Slots local;
+    if (resume != 0) {
+        Slots bulk_letters;
+        for (size_t j=0; j<4; ++j) bulk_letters.push_back(ring.frob(letters[j],1));
+        local = weights(ring,bulk_letters,bulk_recipes,mask,threads,result.products,packed_binary);
+    }
     std::map<unsigned,Slots> blocks;
     unsigned last = 0;
     const char* trace_env = std::getenv("WD_TRACE_LEVELS");
@@ -402,6 +487,24 @@ inline Result evaluate(const PeriodRing& ring, const std::vector<int32_t>& plan,
         rec.length = in.count();
         unsigned l = in.count(), r = in.count();
         rec.live = in.count();
+        // The append chain only references the one-letter block and its
+        // immediate predecessor. Rebuild level zero when restoring a later
+        // block. Advance over older rows without allocating or executing them.
+        if (resume >= 0 && level <= unsigned(resume) && (level || resume == 0)) {
+            for (unsigned i=0; i<rec.live; ++i)
+                in.skip(size_t(in.count()) * (rec.length == 1 ? 1 : 2));
+            if (level == unsigned(resume)) {
+                blocks.emplace(rec.length,checkpoint->read(level,rec.live,ring.n,mask));
+                last = rec.length;
+                result.peak_live = std::max<uint64_t>(result.peak_live,rec.live);
+                if (max_levels && level+1 == max_levels) {
+                    result.forward += ring.aux_forward.load()-aux_fwd;
+                    result.inverse += ring.aux_inverse.load()-aux_inv;
+                    return result;
+                }
+            }
+            continue;
+        }
         Slots output;
         if (rec.length == 1) {
             output.resize(rec.live);
@@ -410,6 +513,7 @@ inline Result evaluate(const PeriodRing& ring, const std::vector<int32_t>& plan,
                 for (unsigned k=0;k<num;++k) ring.add_scaled(e,local.at(in.count()),1,mask);
             }
             intern_values(output);
+            local.clear();
         } else {
             if (l+r!=rec.length || !l || !r) throw std::invalid_argument("invalid schedule split");
             Rows rows(rec.live);
@@ -429,6 +533,8 @@ inline Result evaluate(const PeriodRing& ring, const std::vector<int32_t>& plan,
             if (r!=l && r!=1) blocks.erase(r);
         }
         blocks.emplace(rec.length,std::move(output));
+        if (checkpoint && (resume < 0 || level > unsigned(resume)))
+            checkpoint->write(level, blocks.at(rec.length));
         last = rec.length;
         result.peak_live = std::max<uint64_t>(result.peak_live,rec.live);
         result.forward += rec.forward;

@@ -1,6 +1,8 @@
 #ifndef WELCH_DOUBLING_KERNELS_HPP
 #define WELCH_DOUBLING_KERNELS_HPP
 
+#include "buffer_allocator.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -17,15 +19,42 @@
 #endif
 
 namespace wd {
-using Coeff = std::vector<std::uint8_t>;
-using Spectrum = std::vector<std::uint32_t>;
-using Packed = std::vector<std::uint64_t>;
+using Coeff = std::vector<std::uint8_t, BufferAllocator<std::uint8_t>>;
+using Spectrum = std::vector<std::uint32_t, BufferAllocator<std::uint32_t>>;
+using Packed = std::vector<std::uint64_t, BufferAllocator<std::uint64_t>>;
+static_assert(sizeof(std::size_t) >= 8, "Welch spectra require 64-bit size_t");
+
+// Weights in a canonical row count as repeated products for reconstruction.
+class ProductBatch {
+    std::size_t used_ = 0, cap_;
+public:
+    explicit ProductBatch(std::size_t cap) : cap_(cap) {
+        if (!cap) throw std::invalid_argument("empty NTT batch");
+    }
+    template<class Mac, class Flush> void add(Mac mac, Flush flush) {
+        mac(used_ == 0);
+        if (++used_ == cap_) finish(flush);
+    }
+    template<class Flush> void finish(Flush flush) {
+        if (used_) {
+            flush();
+            used_ = 0;
+        }
+    }
+};
 
 namespace kernel_detail {
 using U32 = std::uint32_t;
 using U64 = std::uint64_t;
 constexpr U32 prime = 3221225473U;
 constexpr U32 radix_residue = 1073741823U; // 2^32 mod q
+
+// Unsigned subtraction preserves the low three bits of the signed integer,
+// including on implementations that do not use a signed two's complement cast.
+inline U32 coefficient_bits(U32 value, unsigned mask) {
+    if (mask == 7 && value > prime/2) value -= prime;
+    return value & mask;
+}
 
 inline U32 power(U32 base, U32 exponent) {
     U64 result=1, factor=base;
@@ -287,12 +316,19 @@ public:
         if (!p || p>(std::size_t(1)<<29)) throw std::invalid_argument("unsupported NTT ring length");
         while (length_<2*p-1) length_*=2;
         inverse_scale_=power(U32(length_),prime-2);
-        for (unsigned i=0;i<256;++i) digits_[i]=U32(std::uint64_t(i)*radix_residue%prime);
+        for (unsigned i=0;i<256;++i) {
+            const unsigned residue = i & 7;
+            const U32 centered = residue < 4 ? residue : prime - (8 - residue);
+            digits_[i] = U32(std::uint64_t(centered)*radix_residue%prime);
+        }
     }
     std::size_t size() const {return length_;}
     std::size_t max_terms(unsigned mask) const {
         if (mask!=1 && mask!=7) throw std::invalid_argument("invalid coefficient mask");
-        const auto count=(kernel_detail::prime-1)/std::uint64_t(p_)/mask/mask;
+        // Binary inputs are nonnegative. A centered mod-8 product has
+        // |coefficient| <= 16*p_, so both halves of the field are needed.
+        const auto capacity = std::uint64_t(kernel_detail::prime-1);
+        const auto count = capacity / ((mask == 1 ? 1ULL : 32ULL) * p_);
         if (!count) throw std::length_error("one cyclic product exceeds the reconstruction prime");
         return count;
     }
@@ -310,10 +346,16 @@ public:
     // Only k=0..N/2-1 need be stored: P(-1)=0 and P(z^-1)=z^-p P(z).
     void symmetric_forward(const Coeff& input,Spectrum& out) const {
         if (input.size()!=p_ || input[0]) throw std::invalid_argument("incorrect symmetric NTT input");
+        symmetric_forward_from([&](std::size_t k) { return input[k]; },out);
+    }
+    // Values are ordinary mod-8 residues in an origin-zero, symmetric
+    // representative. The accessor also permits direct compact-to-NTT expansion.
+    template<class Get> void symmetric_forward_from(Get get,Spectrum& out) const {
         prepare_phases();
         const auto m=length_/2, used=(p_+1)/2;
         out.resize(m);
-        for (std::size_t i=0;i<used;++i) out[i]=digits_[input[2*i]];
+        out[0]=0;
+        for (std::size_t i=1;i<used;++i) out[i]=digits_[get(2*i)];
         std::fill(out.begin()+used,out.end(),0);
         kernel_detail::transform<false>(out.data(),m,0,roots_.data());
         combine<false>(out);
@@ -368,16 +410,14 @@ public:
 #endif
         for (;i<used;++i) work[i]=mont(work[i],inverse_scale_);
         calls_inverse.fetch_add(1,std::memory_order_relaxed);
-        dst[0]=(dst[0]+work[0])&mask;
+        dst[0]=(dst[0]+coefficient_bits(work[0],mask))&mask;
         for (i=1;i<used;++i) {
-            const auto v=work[i];
+            const auto v=coefficient_bits(work[i],mask);
             dst[2*i]=(dst[2*i]+v)&mask;
             dst[p_-2*i]=(dst[p_-2*i]+v)&mask;
         }
     }
-    // The caller batches at most max_terms(mask) products. After dividing
-    // by N the positive cyclic coefficients are strictly below the prime.
-    // Folding and addition can therefore take just the requested low bits.
+    // Fold the two linear pieces in the field before signed decoding.
     void inverse_add(Spectrum& spectrum,Coeff& dst,unsigned mask) const {
         using namespace kernel_detail;
         if (spectrum.size()!=length_) throw std::invalid_argument("incorrect inverse extent");
@@ -392,8 +432,9 @@ public:
             store(spectrum.data()+i,vmont(load(spectrum.data()+i),splat(inverse_scale_)));
 #endif
         for (;i<2*p_-1;++i) spectrum[i]=mont(spectrum[i],inverse_scale_);
-        for (i=0;i+1<p_;++i) dst[i]=(dst[i]+spectrum[i]+spectrum[i+p_])&mask;
-        dst[i]=(dst[i]+spectrum[i])&mask;
+        for (i=0;i+1<p_;++i)
+            dst[i]=(dst[i]+coefficient_bits(add(spectrum[i],spectrum[i+p_]),mask))&mask;
+        dst[i]=(dst[i]+coefficient_bits(spectrum[i],mask))&mask;
         calls_inverse.fetch_add(1,std::memory_order_relaxed);
     }
 };

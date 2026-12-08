@@ -2,8 +2,14 @@
 """Verify the native Welch evaluator and run the separate scale benchmarks."""
 
 import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
 from random import Random
+from tempfile import TemporaryDirectory
 from time import perf_counter
+from unittest.mock import patch
 
 from doubling_engine import WelchDoublingEngine, find_gaussian_period
 from doubling_engine._schedule import compile_plan
@@ -13,6 +19,112 @@ import verify_subquadratic_doubling as ref
 def check_equal(actual, expected, context):
     if actual != expected:
         raise AssertionError(f"{context}: expected {expected!r}, got {actual!r}")
+
+
+def parallel_fixture():
+    rng = Random(3028)
+    a = rng.getrandbits(251)
+    for _ in range(3):
+        y = rng.getrandbits(251)
+    return a, y
+
+
+def check_worker_counts():
+    a, y = parallel_fixture()
+    # The pre-upgrade binary gave (1,7,0). Check against the independent
+    # Python carry evaluator too, so a shared regression cannot pass here.
+    oracle = ReferencePeriod(find_gaussian_period(251))
+    ring = oracle.mod8
+    expected = ref.Plan(251, True).evaluate(
+        ring, ring.lift(oracle.embed(ring, a)), ring.lift(oracle.embed(ring, y)), residues=True)
+    check_equal(expected, (1, 7, 0), "signed reference")
+    for workers in (1, 4, 16, 32, 64):
+        start = perf_counter()
+        with WelchDoublingEngine(251, a, threads=workers, support_backend="ntt") as engine:
+            check_equal(engine.residues(y), expected, ("signed", workers))
+            check_equal(engine.support(y), True, ("support NTT", workers))
+        with WelchDoublingEngine(251, a, threads=workers, support_backend="packed") as engine:
+            check_equal(engine.support(y), True, ("packed support", workers))
+        print(f"n=251, {workers} workers passed ({perf_counter()-start:.3f} s).", flush=True)
+    for workers in (0, 129):
+        try:
+            WelchDoublingEngine(5, threads=workers)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted invalid thread count {workers}")
+    with WelchDoublingEngine(5, threads=128) as engine:
+        check_equal(engine.threads, 128, "worker ceiling")
+
+
+def check_checkpoint(n, *, dense=False):
+    if n == 251:
+        a, y = parallel_fixture()
+    elif dense:
+        rng = Random(9995)
+        a, y = rng.getrandbits(n), rng.getrandbits(n)
+    else:
+        # Use the scalar subfield at the larger width for the workstation's
+        # five-second budget. n=251 exercises full nonconstant payloads.
+        a = y = (1 << n)-1
+    with TemporaryDirectory(prefix="welch-level-") as directory:
+        plan = compile_plan(n, True)
+        k = len(plan.levels)//2
+        path = Path(directory, "welch-level.chk")
+        with WelchDoublingEngine(n, a, threads=1) as engine:
+            with patch.dict(os.environ, WD_CHECKPOINT_DIR=""):
+                expected = engine.residues(y)
+            engine.profile_levels(y, k, signed=True, checkpoint_dir=directory)
+        with path.open("rb") as f:
+            header = json.loads(f.readline(4096))
+        for key, value in (("n", n), ("p", find_gaussian_period(n).p), ("t", 2),
+                           ("level_idx", k-1), ("chain_len", len(plan.levels))):
+            check_equal(header[key], value, ("checkpoint", key))
+        for key, bits in (("a_sha256", a), ("y_sha256", y)):
+            digest = hashlib.sha256(bits.to_bytes((n+7)//8, "little")).hexdigest()
+            check_equal(header[key], digest, ("checkpoint", key))
+        if n == 251:
+            # Force failure while publishing a replacement. A fresh engine
+            # must still open and resume the previously committed generation.
+            before = path.read_bytes()
+            try:
+                with WelchDoublingEngine(n,a) as engine, patch(
+                        "os.replace", side_effect=OSError("simulated preemption before rename")):
+                    engine.residues(y, checkpoint_dir=directory)
+            except (OSError, RuntimeError) as exc:
+                if "preemption" not in str(exc):
+                    raise
+            else:
+                raise AssertionError("publication fault failed to interrupt evaluation")
+            check_equal(path.read_bytes(), before, "committed checkpoint after failed publish")
+        with WelchDoublingEngine(n, a, threads=1) as restored:
+            with patch.dict(os.environ, WD_CHECKPOINT_DIR=directory):
+                check_equal(restored.residues(y), expected, ("resumed residues", n))
+            stats = restored.stats()
+            check_equal(stats["resumed_level_idx"], k-1, "resume index")
+            computed = [rec["length"] for rec in stats["levels"]]
+            if computed[:1] == [1]:  # The seed is the only permitted recomputation.
+                computed.pop(0)
+            check_equal(computed, [row[0] for row in plan.levels[k:]], "resumed suffix")
+        if n == 251:
+            with WelchDoublingEngine(n, a) as engine:
+                try:
+                    engine.residues(y^1, checkpoint_dir=directory)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("accepted checkpoint for another label")
+                with path.open("r+b") as file:
+                    file.seek(-1, os.SEEK_END)
+                    digest_byte = file.read(1)[0]
+                    file.seek(-1, os.SEEK_END)
+                    file.write(bytes([digest_byte^1]))
+                try:
+                    engine.residues(y, checkpoint_dir=directory)
+                except (ValueError, RuntimeError):
+                    pass
+                else:
+                    raise AssertionError("accepted damaged checkpoint")
+    print(f"n={n} resumed at level {k}, residues {expected}.", flush=True)
 
 
 class ReferencePeriod:
@@ -284,7 +396,15 @@ def check_width(n, period_type=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scale", type=int, choices=(9995, 100001, 1000001),
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify-10m-plan", action="store_true",
+                      help="verify 10M schedules, certificate, integer bounds and memory without spectra")
+    mode.add_argument("--verify-workers", action="store_true", help="compare 1/4/16/32/64 workers at n=251")
+    mode.add_argument("--verify-checkpoint", type=int, choices=(251, 9995),
+                      help="interrupt a level run and resume in a new engine")
+    parser.add_argument("--dense", action="store_true",
+                        help="use full-size nonconstant inputs for --verify-checkpoint 9995 on a compute node")
+    mode.add_argument("--scale", type=int, choices=(9995, 100001, 1000001),
                         help="run one live scale suite instead of the small-width suite")
     parser.add_argument("--million-levels", type=int, default=6,
                         help="number of signed levels for the million-qubit profile")
@@ -293,7 +413,16 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O so reference and scale assertions are enabled")
-    if args.scale:
+    if args.dense and args.verify_checkpoint != 9995:
+        parser.error("--dense requires --verify-checkpoint 9995")
+    if args.verify_10m_plan:
+        from doubling_engine._memory import verify_10m_plan
+        verify_10m_plan()
+    elif args.verify_workers:
+        check_worker_counts()
+    elif args.verify_checkpoint:
+        check_checkpoint(args.verify_checkpoint, dense=args.dense)
+    elif args.scale:
         from doubling_engine.benchmark import run_scale
         run_scale(args.scale, million_levels=args.million_levels,
                   million_full_signed=args.million_full_signed)

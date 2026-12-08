@@ -10,6 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import product
+from operator import index
 
 BULK = ((6, 2), (2, 0), (1, 6), (0, 2))
 SEAM = BULK + ((3, 1), (1, 0))
@@ -81,6 +82,7 @@ class Plan:
 
         length = self.h-1
         minimum = costs(length)
+        del costs  # Release the recursive closure's reference to the full planner.
         self.wires = []
         self.schedule = {}
         for t, (target_x, target_y) in enumerate(carries):
@@ -180,8 +182,17 @@ class CompiledPlan:
 
 
 @lru_cache(maxsize=12)
-def compile_plan(n, signed):
-    """Translate each live A/B register to one dense slot in its level."""
+def compile_plan(n, signed=True):
+    """Translate each live A/B register to one dense slot in its level.
+
+    All costs, counts and offsets use Python integers. Only the final schedule
+    uses int32_t words. Its indices address registers, never coefficients.
+    """
+    n = index(n)
+    if not 5 <= n < 1 << 28 or n % 2 == 0:
+        raise ValueError("degree must be odd, >= 5 and fit the native even-type period")
+    if index(signed) not in (0, 1):
+        raise ValueError("signed must be a Boolean mode")
     plan = Plan(n, signed)
     used = [sorted(indices) for indices in plan.used]
     recipe_ids = [{r: i for i, r in enumerate(indices)} for indices in used]
@@ -189,9 +200,9 @@ def compile_plan(n, signed):
     for key in plan.schedule:
         keys_by_length[key[0]].append(key)
 
-    words = array("I", [len(keys_by_length), *map(len, used), 0])
+    words = array("i", [len(keys_by_length), *map(len, used), 0])
     if words.itemsize != 4:
-        raise RuntimeError("native plan ABI requires 32-bit unsigned int")
+        raise RuntimeError("native plan ABI requires 32-bit signed int")
     local_count = 0
     for seam, indices in enumerate(used):
         prefixes = set()
@@ -203,8 +214,8 @@ def compile_plan(n, signed):
             local_count += 3 in ms
         local_count += len(prefixes)
 
-    # A missing component is encoded by UINT32_MAX in the terminal wires.
-    missing = 0xffffffff
+    # array('i') checks every narrowing, including negative terminal sentinels.
+    missing = -1
     slots = {}
     levels = []
     bulk_products = 0

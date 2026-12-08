@@ -9,6 +9,7 @@ Walsh amplitude of zero or ±2**((n+1)//2).
 import ctypes as C
 import json
 import operator
+import os
 from dataclasses import dataclass
 from functools import lru_cache
 from math import isqrt
@@ -17,8 +18,12 @@ from threading import RLock
 
 if __package__:
     from ._schedule import compile_plan
+    from ._checkpoint import CheckpointIO, LevelCheckpoint
+    from ._memory import check_budget, covariance_memory, evaluation_memory, startup_memory
 else:  # Also permit PYTHONPATH=doubling_engine.
     from _schedule import compile_plan
+    from _checkpoint import CheckpointIO, LevelCheckpoint
+    from _memory import check_budget, covariance_memory, evaluation_memory, startup_memory
 
 
 @dataclass(frozen=True)
@@ -74,7 +79,14 @@ _KNOWN = {
     9995: (2, 19991, 9995, (5, 1999), (18662, 1024)),
     100001: (2, 200003, 200002, (11, 9091), (127550, 194244)),
     1000001: (2, 2000003, 2000002, (101, 9901), (1537659, 184111)),
+    10_000_001: (2, 20_000_003, 20_000_002, (11, 909091), (6401120, 4194304)),
 }
+
+# Trial division certifies both n factors and p. The order witnesses for
+# divisors (2, 11, 909091) of p-1 are (20000002, 6401120, 4194304).
+# In type two the unique generator of H={1,-1} is p-1.
+_PERIOD_10M = GaussianPeriod(10_000_001, 2, 20_000_003, 20_000_002, 20_000_002,
+                             (11, 909091), (6401120, 4194304))
 
 
 @lru_cache(maxsize=256)
@@ -103,6 +115,8 @@ def _certify(n, t):
     expected = _KNOWN.get(n)
     if expected and t == expected[0] and (t, p, order, divisors, residues) != expected:
         raise ArithmeticError("Gaussian period certificate mismatch")
+    if (n, t) == (_PERIOD_10M.n, _PERIOD_10M.t) and result != _PERIOD_10M:
+        raise ArithmeticError("10M subgroup certificate mismatch")
     return result
 
 
@@ -116,6 +130,8 @@ def find_gaussian_period(n, max_type=64):
     """
     n = _width(n)
     max_type = operator.index(max_type)
+    if n == _PERIOD_10M.n and max_type >= 2:
+        return _PERIOD_10M
     for t in range(2, max_type+1, 2):
         cert = _certify(n, t)
         if cert is not None:
@@ -132,18 +148,21 @@ def _library():
         raise RuntimeError(f"could not load {path}. Run doubling_engine/build.sh") from error
     handle = C.c_void_p
     uint, sint = C.c_uint32, C.c_int
-    uints = C.POINTER(uint)
+    words = C.POINTER(C.c_int32)
     # Input and output arrays have a caller-supplied fixed length; embedded
     # nulls are data. ctypes passes bytes directly by pointer to native code.
     packed_in = C.c_char_p
     packed_out = C.POINTER(C.c_ubyte)
     int_out = C.POINTER(sint)
     functions = {
+        "wd_ntt_layout": (sint, [uint, C.POINTER(C.c_size_t)]),
         "wd_create": (handle, [uint, uint, uint, uint, uint]),
         "wd_destroy": (None, [handle]),
-        "wd_set_plan": (sint, [handle, sint, uints, C.c_size_t]),
+        "wd_set_plan": (sint, [handle, sint, words, C.c_size_t]),
         "wd_evaluate": (sint, [handle, sint, packed_in, packed_in, sint,
                                int_out, int_out, int_out]),
+        "wd_evaluate_checkpoint": (sint, [handle, sint, packed_in, packed_in, sint,
+                                          int_out, int_out, int_out, sint, CheckpointIO]),
         "wd_covariance": (sint, [handle, packed_in, packed_in, packed_in,
                                  packed_out, packed_out]),
         "wd_stats": (C.c_char_p, [handle]),
@@ -156,45 +175,71 @@ def _library():
     return lib
 
 
+def _native_layout(p):
+    """Read (N, M, binary cap, signed cap) without allocating root tables."""
+    p = operator.index(p)
+    if not 1 <= p <= 1 << 29:
+        raise ValueError("unsupported NTT period")
+    values = (C.c_size_t * 4)()
+    lib = _library()
+    if lib.wd_ntt_layout(p, values):
+        raise RuntimeError(lib.wd_error().decode())
+    return tuple(values)
+
+
 class WelchDoublingEngine:
     """Reusable period layout and lazy support/signed programs.
 
-    threads is the maximum number of native workers (1..16). support_backend
-    accepts 'auto', 'packed', or 'ntt'. Each evaluator call is synchronous;
-    methods on the same handle are serialized. Use it as a context manager
-    or call close() to release native storage immediately.
+    threads is the maximum number of native workers (1..128). support_backend
+    accepts 'auto', 'packed', or 'ntt'. memory_budget_gib caps the admitted
+    memory estimate for setup, evaluation and covariance. At ten million
+    qubits and above, Linux availability checks also run without an explicit
+    budget. Calls on a handle are synchronous and serialized.
     """
 
     def __init__(self, n, a_bits=1, threads=1, period_type=None, *,
-                 support_backend="auto"):
+                 support_backend="auto", memory_budget_gib=None):
         self._handle = None
         self._lock = RLock()
         self.n = _width(n)
-        if self.n > 0xffffffff:
-            raise ValueError("n exceeds the 32-bit native period index")
+        if 2*self.n + 1 > 1 << 29:
+            raise ValueError("degree exceeds the native NTT length limit")
         self.threads = operator.index(threads)
-        if not 1 <= self.threads <= 16:
-            raise ValueError("threads must be in the range 1..16")
+        if not 1 <= self.threads <= 128:
+            raise ValueError("threads must be in the range 1..128")
+        self._budget_bytes = None
+        if memory_budget_gib is not None:
+            try:
+                numer, denom = float(memory_budget_gib).as_integer_ratio()
+            except (ValueError, OverflowError):
+                raise ValueError("memory_budget_gib must be positive and finite") from None
+            if numer <= 0:
+                raise ValueError("memory_budget_gib must be positive and finite")
+            self._budget_bytes = (numer << 30) // denom
+        self._check_memory = self._budget_bytes is not None or self.n >= _PERIOD_10M.n
+        self._evaluation_bounds = {}
         backends = {"auto": 0, "packed": 1, "ntt": 2}
         if support_backend not in backends:
             raise ValueError("support_backend must be 'auto', 'packed', or 'ntt'")
         self._size = (self.n+7)//8
-        self._a = self._pack(a_bits, "a_bits")
-        self._a_bits = operator.index(a_bits)
         if period_type is None:
             period = find_gaussian_period(self.n)
         else:
             t = operator.index(period_type)
-            if t*self.n >= 0xffffffff:
-                raise ValueError("period prime exceeds the 32-bit native period index")
+            if t*self.n + 1 > 1 << 29:
+                raise ValueError("period prime exceeds the native NTT length limit")
             period = _certify(self.n, t)
             if period is None:
                 raise ValueError(f"invalid Gaussian period type {t} for n={self.n}")
         self.period = period
         self.p = period.p
         self.t = period.t
-        if self.p > 0xffffffff:
-            raise ValueError("period prime exceeds the 32-bit native period index")
+        if self.p > 1 << 29:
+            raise ValueError("period prime exceeds the native NTT length limit")
+        if self._check_memory:
+            check_budget(startup_memory(self.n, self.p).budget_bytes, self._budget_bytes)
+        self._a = self._pack(a_bits, "a_bits")
+        self._a_bits = operator.index(a_bits)
         self._lib = _library()
         self._plans = {}
         self._last_sample = None
@@ -224,7 +269,7 @@ class WelchDoublingEngine:
     def _load_plan(self, signed):
         if signed not in self._plans:
             plan = compile_plan(self.n, signed)
-            data = (C.c_uint32 * len(plan.words)).from_buffer(plan.words)
+            data = (C.c_int32 * len(plan.words)).from_buffer(plan.words)
             if self._lib.wd_set_plan(self._handle, signed, data, len(data)):
                 self._raise_error()
             self._plans[signed] = plan
@@ -247,15 +292,35 @@ class WelchDoublingEngine:
         if getattr(self, "_handle", None):
             self.close()
 
-    def _evaluate(self, y_bits, signed, max_levels=-1):
+    def _evaluate(self, y_bits, signed, max_levels=-1, checkpoint_dir=None):
         y = self._pack(y_bits, "y_bits")
         with self._lock:
             self._open()
             if self._a_bits:
-                self._load_plan(signed)
+                plan = self._load_plan(signed)
+                if self._check_memory:
+                    other_bytes = sum(len(other.words) * other.words.itemsize
+                                      for mode, other in self._plans.items() if mode != signed)
+                    key = (signed, other_bytes)
+                    if key not in self._evaluation_bounds:
+                        bound = evaluation_memory(self.n, self.p, self.threads, signed,
+                                                  plan, other_bytes)
+                        self._evaluation_bounds[key] = bound.budget_bytes
+                    check_budget(self._evaluation_bounds[key], self._budget_bytes)
+            elif self._check_memory:
+                check_budget(startup_memory(self.n, self.p).budget_bytes, self._budget_bytes)
             unit, q, t = C.c_int(), C.c_int(), C.c_int()
-            if self._lib.wd_evaluate(self._handle, signed, self._a, y, max_levels,
-                                     C.byref(unit), C.byref(q), C.byref(t)):
+            args = (self._handle, signed, self._a, y, max_levels,
+                    C.byref(unit), C.byref(q), C.byref(t))
+            if checkpoint_dir is not None and self._a_bits:
+                with LevelCheckpoint(checkpoint_dir, self.n, self.p, self.t, self._a,
+                                     y, signed, plan) as ck:
+                    status = self._lib.wd_evaluate_checkpoint(*args, ck.resume_idx, ck.callback)
+                    if ck.failure is not None:
+                        raise ck.failure
+            else:
+                status = self._lib.wd_evaluate(*args)
+            if status:
                 self._raise_error()
             return unit.value, q.value, t.value
 
@@ -267,14 +332,20 @@ class WelchDoublingEngine:
         """Return -1, 0, or +1 according to the exact Walsh coefficient."""
         return self._evaluate(y_bits, True)[0]
 
-    def residues(self, y_bits):
+    def residues(self, y_bits, checkpoint_dir=None):
         """Return (sign, Q mod 8, T mod 8).
+
+        A checkpoint directory commits each bulk level and resumes the same
+        input on a later call. WD_CHECKPOINT_DIR supplies the default. Use a
+        distinct directory for each concurrently running or different input.
 
         At a=0 the two moments vanish: a positive sum of cyclic binary
         powers needs at least n tokens to close, and D+1 is less than n.
         The linear-phase point mass supplies the sign separately.
         """
-        return self._evaluate(y_bits, True)
+        if checkpoint_dir is None:
+            checkpoint_dir = os.environ.get("WD_CHECKPOINT_DIR") or None
+        return self._evaluate(y_bits, True, checkpoint_dir=checkpoint_dir)
 
     def walsh(self, y_bits):
         """Return the full unnormalized Walsh sum as a Python integer."""
@@ -308,6 +379,8 @@ class WelchDoublingEngine:
 
     def covariance_transform(self, a_bits, y_bits, c_bits):
         """Return (a*c**(2**h+3), y*c) in the same self-dual period basis."""
+        if self._check_memory:
+            check_budget(covariance_memory(self.n, self.p).budget_bytes, self._budget_bytes)
         a, y, c = (self._pack(bits, name) for bits, name in
                    ((a_bits, "a_bits"), (y_bits, "y_bits"), (c_bits, "c_bits")))
         if not c_bits:
@@ -320,8 +393,8 @@ class WelchDoublingEngine:
                 self._raise_error()
         return int.from_bytes(ap, "little"), int.from_bytes(yp, "little")
 
-    def profile_levels(self, y_bits, levels, signed=True):
-        """Evaluate the first requested levels and return their native counters."""
+    def profile_levels(self, y_bits, levels, signed=True, checkpoint_dir=None):
+        """Stop after the requested bulk level count. May write or resume checkpoints."""
         levels = operator.index(levels)
         if self._a_bits == 0:
             raise ValueError("level profiling requires a nonzero a_bits")
@@ -330,7 +403,9 @@ class WelchDoublingEngine:
             plan = self._load_plan(signed)
             if not 1 <= levels <= len(plan.levels):
                 raise ValueError(f"levels must be between 1 and {len(plan.levels)}")
-            self._evaluate(y_bits, signed, levels)
+            if checkpoint_dir is None:
+                checkpoint_dir = os.environ.get("WD_CHECKPOINT_DIR") or None
+            self._evaluate(y_bits, signed, levels, checkpoint_dir)
             return self.stats()
 
     def _native_stats(self):
