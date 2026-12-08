@@ -4,6 +4,7 @@
 #include "ring_rl.hpp"
 #include "narrow_product.hpp"
 #include "wide_dispatch.hpp"
+#include "welch_monomials.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -42,8 +43,40 @@ class SlotEvaluator : private RecipeTables {
     std::unique_ptr<fc_teich::FermatProduct> fermat;
     fc_contract::NarrowProduct narrow;
     std::vector<word> coeff, values, product, local, convolution;
+    // Mode 2 borrows [C_0,C_h,C_2h]. Only the first two rows advance.
+    std::vector<std::vector<word>> cursors;
+    fc_contract::NarrowProduct::Snapshot square_snapshot;
     std::vector<std::ptrdiff_t> degree;
-    size base_vec = 0;
+    size base_vec = 0, cursor_slot = 0;
+    std::optional<WelchMonomials> monomials;
+
+    void advance(word* x) {
+        if (!ws) ws.emplace(ring);
+        const size count = size(ring.poly_degree(x)+1);
+        if (count < 2 || !narrow.enabled()) {
+            ring.square(x,x,*ws);
+            return;
+        }
+        if (narrow.caches(count,count)) {
+            narrow.forward(square_snapshot,x,count);
+            narrow.from_snapshots(convolution.data(),square_snapshot,square_snapshot,2*count-1);
+        } else {
+            narrow.product(convolution.data(),x,count,x,count);
+        }
+        ring.reduce_product(x,convolution.data(),2*count-1,*ws);
+    }
+
+    const word* row(int stencil, int conjugate, size slot) const {
+        const word* table = conjugates[stencil];
+        if (!table) return nullptr;
+        if (!repeated || repeated[stencil] == 0) return table+size(conjugate)*words;
+        if (repeated[stencil] == 1) return table;
+        const size h = size(n)/2, j = size(conjugate);
+        if (j == slot) return cursors[stencil].data();
+        if (j == h+slot) return cursors[stencil].data()+words;
+        if (!slot && j == 2*h) return table+2*words;
+        throw std::invalid_argument("unexpected Welch conjugate index");
+    }
 public:
     SlotEvaluator(const fc_ring::RingRL& r, int stencils, const word* const* orbits,
                   const int* repeated_rows, const word* mult, int mult_width, const RecipeTables& meta)
@@ -58,12 +91,52 @@ public:
             throw std::invalid_argument("invalid conjugate table dimensions");
         if (narrow.enabled()) convolution.resize(2*ring.n-1);
         if (backend == fc_wide::Backend::fermat) fermat = fc_teich::make_fermat_product(ring);
+        for (int t = 0; repeated && t < stencils; ++t) {
+            if (repeated[t] == 0 || repeated[t] == 1) continue;
+            if (repeated[t] != 2 || ring.W != 1 || n < 5 || n%2 == 0 || !orbits[t])
+                throw std::invalid_argument("invalid Welch orbit mode");
+            if (cursors.empty()) cursors.resize(stencils);
+            auto& x = cursors[t];
+            x.assign(orbits[t],orbits[t]+2*words);
+            for (auto& c : x) c &= ring.top_mask;
+        }
+    }
+
+    const word* normalized_slot(size i, const int* shifts, fc_contract::SlotWorkers& pool,
+            int bits, const int* lower, int count) {
+        if (i && n >= 257 && bits<=16 && count>0 && num_stencils==2 && width==1 &&
+            !cursors.empty() && vec_counts[i]==4 && term_stencil && term_conj &&
+            needed_ids && parent_prev && parent_vec && indices_flat) {
+            bool eligible=true;
+            for (int t=0;t<2;++t) {
+                if (!conjugates[t] || repeated[t]==2) continue;
+                eligible = eligible && repeated[t]==1 && conjugates[t][0]<=1 &&
+                    std::all_of(conjugates[t]+1,conjugates[t]+words,[](word c){return c==0;});
+            }
+            if (eligible) {
+                if (!monomials) monomials.emplace(n,bits,lower,count,conjugates,repeated);
+                if (const word* local_rows=monomials->slot(i,base_vec,
+                        static_cast<const RecipeTables&>(*this),multipliers,shifts,pool)) {
+                    base_vec+=4;
+                    return local_rows;
+                }
+            }
+        }
+        return slot(i,nullptr,shifts);
     }
 
     // Called in increasing slot order. In the narrow path the caller provides
     // a certified divisor 2^s for each selected recipe and needs one limb of
     // its quotient. Checking the actual low bits also detects ABI misuse.
     const word* slot(size i, word* output = nullptr, const int* shifts = nullptr) {
+        while (cursor_slot < i) {
+            ++cursor_slot;
+            for (auto& x : cursors) {
+                if (x.empty()) continue;
+                advance(x.data());
+                advance(x.data()+words);
+            }
+        }
         const int nv = vec_counts[i], first = recipe_offsets[i], end = recipe_offsets[i+1];
         const int out_begin = index_offsets[i], out_end = index_offsets[i+1];
         if (nv < 0 || base_vec + size(nv) > size(std::numeric_limits<int>::max()) ||
@@ -82,10 +155,8 @@ public:
             for (int k = begin; k < stop; ++k) {
                 const int t = term_stencil[k], j = term_conj[k];
                 if (t < 0 || t >= num_stencils || j < 0 || j >= n) throw std::invalid_argument("invalid slot recipe metadata");
-                const word* table = conjugates[t];
-                if (!table) continue;  // The fused ABI represents a zero orbit by nullptr.
-                const size row = repeated && repeated[t] ? 0 : size(j);
-                const auto* q = table + row*words;
+                const auto* q = row(t,j,i);
+                if (!q) continue;
                 const auto* m = multipliers + size(t)*width;
                 if (width == 1) {
                     if (*m == 1) ring.add_inplace(acc, q);

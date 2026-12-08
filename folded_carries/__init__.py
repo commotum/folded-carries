@@ -4,6 +4,7 @@ Centered on the folded 2-adic cyclic-carry tractability criterion for exponentia
 over finite fields of characteristic two.
 """
 
+from .doubling import GaussianPeriod, WelchDoublingEngine, find_gaussian_period
 from .elliptic import elliptic_trace
 from .engine import (
     DigitGraph,
@@ -82,6 +83,7 @@ __all__ = [
     "FieldFourier",
     "FoldedCarryEngine",
     "FoldedPower",
+    "GaussianPeriod",
     "MultiCenter",
     "ONE",
     "PerturbedIsland",
@@ -93,6 +95,7 @@ __all__ = [
     "ShortBlockGraph",
     "SquareCode",
     "TeichFourier",
+    "WelchDoublingEngine",
     "ZERO",
     "approx_gaussian_rank_lower_bound",
     "circulant_grid_minor_rank",
@@ -102,6 +105,7 @@ __all__ = [
     "dobbertin_exceptional_betas",
     "elliptic_trace",
     "exact_phase_stabilizer_fidelity",
+    "find_gaussian_period",
     "folded_digits",
     "irreducible_modulus",
     "laurent_island",

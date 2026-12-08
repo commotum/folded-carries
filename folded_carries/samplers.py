@@ -12,7 +12,7 @@ from secrets import randbits
 
 from .elliptic import elliptic_trace
 from .field_fourier import FieldFourier
-from .finite_field import BinaryField, ExtensionField, inverse, matvec, transpose
+from .finite_field import BinaryField, ExtensionField, TraceDualColumns, inverse, matvec, transpose
 
 
 def parity(x):
@@ -329,6 +329,8 @@ def trace_coordinates(field):
     """Columns y_phys -> beta with dot(y_phys,x)=Tr(beta*x)."""
     n = field.degree
     if isinstance(field, BinaryField):
+        if n > 2001:
+            return TraceDualColumns(field)
         # Euler's dual basis is given by the coefficients of
         # F(T) / ((T - alpha) F'(alpha)). Apply synthetic division to the
         # scaled coefficients directly, so each step only multiplies by alpha.

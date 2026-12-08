@@ -50,8 +50,8 @@ def _multipliers(ring, multipliers):
 class NativePowerPlan:
     """Immutable slot metadata shared by queries at any precision.
 
-    Each conjugate table has n elements in increasing Frobenius index. Tables
-    follow stencil order. Element and result layout matches run_from_limbs.
+    The fused runner borrows either Frobenius tables or three Welch seed rows
+    per stencil. The packed evaluation ABI accepts full tables in stencil order.
     """
 
     def __init__(self, graph, rows, num_stencils):
@@ -107,6 +107,7 @@ class NativePowerPlan:
         # Welch graphs. Generic graphs do that check once in Python.
         welch = getattr(graph, "_welch", False)
         self.uniform = welch or (hasattr(g, "desc") and _uniform_paths(g.desc, index_offsets))
+        self.welch = welch
         self.local_v2 = None
         if welch:
             # Deduplicate a shared recipe DAG within the plan. Across plans
@@ -124,8 +125,8 @@ class NativePowerPlan:
         if self.local_v2 is None:
             return ring.p
         g = self.graph
-        precision = library().carry_slot_precision(
-            ring.n, J, ring.p, len(g.desc)//6, addr(g.desc), addr(g.edges),
+        precision = library().carry_slot_precision_view(
+            ring.n, J, ring.p, len(g.desc)//6, *g.native_addresses(),
             g.factor_W, addr(g.factors), self.h, *self._addresses[-2:], addr(self.local_v2))
         if precision == 0:
             self.uniform = False
@@ -134,8 +135,9 @@ class NativePowerPlan:
             raise ValueError("native precision planning failed")
         return precision
 
-    def evaluate_and_run(self, ring, orbit_ring, orbits, multipliers, J, scalar):
-        """Borrow a table, a single repeated row, or None (zero) for each stencil."""
+    def evaluate_and_run(self, ring, orbit_ring, orbits, multipliers, J, scalar, *,
+                         threads=1, compact=False, slot_limit=0):
+        """Borrow a table, Welch seeds, a repeated row, or None (zero) for each stencil."""
         if not (1 <= ring.n < 2**31 and 1 <= orbit_ring.p <= ring.p < 2**31
                 and ring.n == orbit_ring.n and 0 <= J < 2**31):
             raise ValueError("invalid native ring or moment dimensions")
@@ -149,22 +151,35 @@ class NativePowerPlan:
                 continue
             if not isinstance(orbit, array) or orbit.typecode != "Q" or orbit.itemsize != 8:
                 raise TypeError("conjugate orbits must be array('Q')")
-            if len(orbit) not in (words, words*ring.n):
+            if self.welch and orbit_ring.p <= 64 and len(orbit) == 3*words:
+                repeated[t] = 2  # C_0, C_h, C_{2h}
+            elif len(orbit) == words:
+                repeated[t] = 1
+            elif len(orbit) != words*ring.n:
                 raise ValueError("conjugate orbit has incorrect length")
-            repeated[t] = len(orbit) == words
             pointers[t] = addr(orbit)
         mult, width = _multipliers(orbit_ring, multipliers)
         g = self.graph
         lower = array("i", ring.lower)
-        result = array("Q", [0]) * ((J+1)*ring.n*((ring.p+63)//64))
-        status = library().carry_eval_and_run_wide(
+        if compact and orbit_ring.p >= ring.p:
+            raise ValueError("compact moments require a certified narrow plan")
+        stride = 3 if compact else ring.n*((ring.p+63)//64)
+        result = array("Q", [0]) * ((J+1)*stride)
+        elapsed = ct.c_double()
+        status = library().carry_eval_and_run_threaded(
             ring.n, J, ring.p, len(lower), addr(lower), len(g.desc)//6,
-            addr(g.desc), addr(g.edges), g.factor_W, addr(g.factors),
+            *g.native_addresses(), g.factor_W, addr(g.factors),
             self.h, self.num_stencils, pointers, addr(repeated), addr(mult), width,
             *self._addresses, orbit_ring.p, addr(self.local_v2) if self.local_v2 else None,
-            addr(result), int(scalar))
+            addr(result), int(scalar), threads, int(compact), slot_limit, ct.byref(elapsed))
         if status:
             raise ValueError("native fused slot evaluation and contraction failed")
+        if slot_limit:
+            return elapsed.value
+        if compact:
+            words = iter(result)
+            return [(unit + (value << shift)) & ring.mask
+                    for unit, value, shift in zip(words, words, words)]
         return result
 
     def evaluate(self, ring, conjugates_buf, multipliers):

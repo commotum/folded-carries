@@ -9,18 +9,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
+#include "welch_edges.hpp"
 #include <limits>
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <unordered_map>
 #include <vector>
-
-// carry_kernel.cpp already declares this ABI record before including the planner.
-#ifndef FOLDED_CARRIES_HAS_NATIVE_EDGE
-struct Edge {
-    std::uint32_t src, dst, power, factor;
-};
-#endif
 
 namespace welch {
 
@@ -66,7 +62,8 @@ struct Plan {
     int h, recipe0_size, recipe_bulk_size;
     uint64_t states = 0;
     std::vector<std::array<int, 6>> desc;
-    std::vector<Edge> edges;
+    EdgeTable transitions;
+    std::vector<std::size_t> edge_offsets{0};
     std::vector<Factor> factors;
     std::vector<int> offsets, indices;
 };
@@ -280,19 +277,16 @@ public:
     }
 };
 
-struct LayerArc {
-    uint16_t src, dst, recipe;
-    int q, k;
-};
-
 struct Layer {
     const Mask* suffix = nullptr;
+    uint32_t shape = 0;
     std::vector<uint16_t> sources, destinations;
     std::vector<LayerArc> edges;
 
     void build(const Machine& m, const Mask& allowed, const std::vector<uint16_t>& from,
                const std::vector<Arc>* seam = nullptr) {
         if (suffix == &allowed && sources == from) return;
+        shape = 0;
         suffix = &allowed;
         sources = from;
         destinations.clear();
@@ -324,7 +318,27 @@ inline Plan build(int h, int s) {
     plan.recipe0_size = m.seam.size;
     plan.recipe_bulk_size = m.bulk.size;
     FactorIndex factors(J, m.bulk_cap);
-    uint32_t one = factors.intern(plan, 0, 0);
+    factors.intern(plan,0,0);
+    auto& table=plan.transitions;
+    table.h=h;
+    table.shapes.emplace_back();
+    table.factor_ids.resize(std::size_t(J)+1);
+    std::unordered_map<uint64_t,std::vector<uint32_t>> shape_buckets;
+    auto intern_shape = [&](const std::vector<LayerArc>& row) {
+        uint64_t hash = 0;
+        for (const auto& e : row) {
+            const uint64_t fields = uint64_t(e.src) | uint64_t(e.dst)<<10 |
+                    uint64_t(e.recipe)<<20 | uint64_t(e.q+2)<<36 | uint64_t(e.k)<<40;
+            hash = (hash^fields)*UINT64_C(1099511628211);
+        }
+        auto& bucket = shape_buckets[hash];
+        for (uint32_t id : bucket)
+            if (row == table.shapes[id]) return id;
+        const uint32_t id = uint32_t(table.shapes.size());
+        bucket.push_back(id);
+        table.shapes.push_back(row);
+        return id;
+    };
 
     // -1 = unused, >= 0 = present; fill in the actual ranks after emission.
     std::vector<std::int16_t> ranks(m.seam.size + std::size_t(h - 1) * m.bulk.size, -1);
@@ -334,7 +348,8 @@ inline Plan build(int h, int s) {
     for (int i = 0; i < h; ++i) {
         bool last = i == h - 1;
         plan.desc.push_back({i == 0, last, last ? J + 1 : 1, 1, 0, 0});
-        plan.edges.push_back({0, 0, 0, one});
+        table.shape_by_layer.push_back(0);
+        plan.edge_offsets.push_back(plan.edge_offsets.back()+1);
         slot_ranks(i)[0] = 0;
     }
     plan.states = h;
@@ -345,7 +360,7 @@ inline Plan build(int h, int s) {
         Layer first, bulk[2];
         first.build(m, suffix[h - 1], {0}, &seam);
         if (first.edges.empty()) continue;
-        const Layer* layer = &first;
+        Layer* layer = &first;
         for (int i = 0; i < h; ++i) {
             if (i > 0) {
                 auto& next = bulk[i % 2];
@@ -356,17 +371,21 @@ inline Plan build(int h, int s) {
             int size = last ? J + 1 : int(layer->destinations.size());
             plan.desc.push_back({i == 0, last, size, int(layer->edges.size()), 0, 0});
             plan.states += layer->sources.size();
+            if (!layer->shape) layer->shape = intern_shape(layer->edges);
+            table.shape_by_layer.push_back(layer->shape);
+            plan.edge_offsets.push_back(plan.edge_offsets.back()+layer->edges.size());
             auto* used = slot_ranks(i);
             for (auto e : layer->edges) {
                 // A live prefix has degree <= J, including final moment edges.
                 int degree = int(std::int64_t(i) + 1 + e.q);
-                uint32_t factor = i == 0 ? one : factors.intern(plan, degree, e.k);
-                plan.edges.push_back({e.src, last ? uint32_t(degree) : e.dst, e.recipe, factor});
+                if (i != 0)
+                    table.factor_ids[degree][e.k] = factors.intern(plan,degree,e.k);
                 used[e.recipe] = 0;
             }
         }
     }
 
+    std::map<std::vector<std::int16_t>,uint32_t> rank_ids;
     plan.offsets.push_back(0);
     for (int i = 0; i < h; ++i) {
         auto* rank = slot_ranks(i);
@@ -380,15 +399,15 @@ inline Plan build(int h, int s) {
         if (plan.indices.size() > std::size_t(std::numeric_limits<int>::max()))
             throw std::length_error("power offset exceeds NativeGraph descriptor width");
         plan.offsets.push_back(int(plan.indices.size()));
+        auto [it,fresh] = rank_ids.emplace(std::vector<std::int16_t>(rank,rank+nrecipes),
+                                           uint32_t(table.ranks.size()));
+        if (fresh) table.ranks.push_back(it->first);
+        table.rank_by_slot.push_back(it->second);
     }
-    std::size_t edge = 0;
     int i = 0;
     for (auto& desc : plan.desc) {
         desc[4] = plan.offsets[i];
         desc[5] = plan.offsets[i + 1] - desc[4];
-        const auto* rank = slot_ranks(i);
-        for (int e = 0; e < desc[3]; ++e, ++edge)
-            plan.edges[edge].power = rank[plan.edges[edge].power];
         if (++i == h) i = 0;
     }
     return plan;
@@ -431,7 +450,7 @@ WELCH_C_API void* welch_plan_graph(int h, int s) noexcept {
 WELCH_C_API void welch_plan_counts(void* opaque, std::uint64_t* out) {
     const auto& p = *static_cast<welch::Plan*>(opaque);
     out[0] = p.desc.size() / p.h;
-    out[1] = p.edges.size();
+    out[1] = p.edge_offsets.back();
     out[2] = p.states;
     out[3] = p.factors.size();
     out[4] = p.indices.size();
@@ -466,7 +485,9 @@ WELCH_C_API void welch_plan_pack_and_free(void* opaque, int h, int* desc, Edge* 
             if (p->offsets[i + 1] - p->offsets[i] > stride) return;
     }
     std::memcpy(desc, p->desc.data(), p->desc.size() * sizeof(p->desc[0]));
-    std::memcpy(edges, p->edges.data(), p->edges.size() * sizeof(Edge));
+    for (std::size_t q=0; q<p->desc.size(); ++q)
+        for (int j=0; j<p->desc[q][3]; ++j)
+            *edges++ = p->transitions.at(q,std::size_t(j));
     for (auto f : p->factors) {
         *factors++ = f.lo;
         *factors++ = f.hi;
@@ -475,6 +496,48 @@ WELCH_C_API void welch_plan_pack_and_free(void* opaque, int h, int* desc, Edge* 
         counts[i] = p->offsets[i + 1] - p->offsets[i];
         auto offset = stride ? std::size_t(i) * stride : std::size_t(p->offsets[i]);
         std::copy_n(p->indices.data() + p->offsets[i], counts[i], indices + offset);
+    }
+}
+
+
+// Borrow compact transitions and canonical descriptors until welch_plan_free.
+// The compatibility exporter above continues to flatten ordinary Edge records.
+WELCH_C_API const void* welch_plan_view(void* opaque, int* desc, std::uint64_t* factors,
+                                        int* offsets, int* indices) {
+    const auto& p = *static_cast<welch::Plan*>(opaque);
+    std::memcpy(desc,p.desc.data(),p.desc.size()*sizeof(p.desc[0]));
+    for (auto f : p.factors) { *factors++=f.lo; *factors++=f.hi; }
+    std::copy(p.offsets.begin(),p.offsets.end(),offsets);
+    std::copy(p.indices.begin(),p.indices.end(),indices);
+    return &p.transitions;
+}
+
+// The descriptors remain ordinary mutable arrays in Python. A count edit
+// may move a layer boundary in the flat ABI; that case uses the flat buffer.
+WELCH_C_API int welch_plan_check_layout(void* opaque, std::size_t layers, const int* desc,
+                                        std::size_t available) noexcept {
+    const auto& p = *static_cast<welch::Plan*>(opaque);
+    bool same = layers == p.desc.size();
+    for (std::size_t q = 0; q < layers; ++q) {
+        const int count = desc[6*q+3];
+        if (count < 0 || std::size_t(count) > available) return -1;
+        available -= std::size_t(count);
+        if (same && count != p.desc[q][3]) same = false;
+    }
+    return same ? 1 : 0;
+}
+
+// Used for Python inspection of the logical edge array, including random
+// slices. Bulk reads walk layer boundaries once, in the planner's edge order.
+WELCH_C_API void welch_plan_read_edges(void* opaque, std::size_t begin,
+                                       std::size_t count, Edge* out) {
+    const auto& p = *static_cast<welch::Plan*>(opaque);
+    if (!count || begin>p.edge_offsets.back() || count>p.edge_offsets.back()-begin) return;
+    std::size_t q=std::size_t(std::upper_bound(p.edge_offsets.begin(),p.edge_offsets.end(),begin)
+                              -p.edge_offsets.begin()-1);
+    for (std::size_t i=0; i<count; ++i,++begin) {
+        while (p.edge_offsets[q+1]==begin) ++q;
+        out[i]=p.transitions.at(q,begin-p.edge_offsets[q]);
     }
 }
 

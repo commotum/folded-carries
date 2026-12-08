@@ -5,10 +5,11 @@ extension, the coefficient of X**j occupies the j-th block of base.degree bits.
 All public bit masks are little-endian.
 """
 
+from collections.abc import Sequence
 from functools import cached_property, lru_cache
 from itertools import combinations, permutations, product
 
-from .native_kernel import invert_matrix as _native_invert_matrix
+from .native_kernel import field_frobenius, field_product, invert_matrix as _native_invert_matrix
 
 
 # ---------------------------------------------------------------------------
@@ -65,6 +66,8 @@ def kernel(pivots, width):
 
 def matvec(columns, v):
     """Multiply binary matrix (given as column masks) by bit vector v."""
+    if isinstance(columns, TraceDualColumns):
+        return trace_dual_apply(columns.field, v)
     result = 0
     for j in positions(v):
         result ^= columns[j]
@@ -360,8 +363,28 @@ class _Field:
         return solution
 
 
+@lru_cache(maxsize=64)
+def _sparse_reduction(modulus):
+    n = modulus.bit_length() - 1
+    low = modulus ^ (1 << n)
+    return (1 << n) - 1, tuple(positions(low))
+
+
 def _binary_rem(a, b):
+    """Remainder in GF(2)[X], folding a sparse leading relation in blocks."""
     size = b.bit_length()
+    if not size:
+        raise ZeroDivisionError("zero binary polynomial modulus")
+    if a.bit_length() < size:
+        return a
+    if size >= 64 and b.bit_count() <= 10:
+        n = size - 1
+        mask, taps = _sparse_reduction(b)
+        while high := a >> n:
+            a &= mask
+            for k in taps:
+                a ^= high << k
+        return a
     while a.bit_length() >= size:
         a ^= b << (a.bit_length() - size)
     return a
@@ -380,23 +403,57 @@ def _expand_byte(i):
 _SQUARE = [_expand_byte(i) for i in range(256)]
 
 
+_SQUARE_LO = bytes(i & 255 for i in _SQUARE)
+_SQUARE_HI = bytes(i >> 8 for i in _SQUARE)
+_REVERSE = bytes(int(f"{i:08b}"[::-1], 2) for i in range(256))
+
+
 def _binary_square(a, modulus):
-    result, shift = 0, 0
-    while a:
-        result |= _SQUARE[a & 255] << shift
-        a >>= 8
-        shift += 16
-    return _binary_rem(result, modulus)
+    if a < 256:
+        return _binary_rem(_SQUARE[a], modulus)
+    digits = a.to_bytes((a.bit_length() + 7) // 8, "little")
+    square = bytearray(2 * len(digits))
+    square[::2] = digits.translate(_SQUARE_LO)
+    square[1::2] = digits.translate(_SQUARE_HI)
+    return _binary_rem(int.from_bytes(square, "little"), modulus)
 
 
-# First candidates accepted by the deterministic search for the large scaling
-# fields. verify_gram_inv.py regenerates these with the table disabled.
+def _carryless_product(a, b):
+    if a.bit_count() < b.bit_count():
+        a, b = b, a
+    if b.bit_count() > 32 and max(a.bit_length(), b.bit_length()) >= 1024:
+        value = field_product(a, b)
+        if value is not None:
+            return value
+    result = 0
+    for i in positions(b):
+        result ^= a << i
+    return result
+
+
+# First candidates accepted by the lowest-weight, ascending-exponent search.
+# verify_streaming_fields.py independently certifies the two largest fields.
 _PRECOMPUTED_MODULI = {
     251: (1 << 251) | (1 << 45) | 0b111,
     501: (1 << 501) | (1 << 332) | 0b111,
     1001: (1 << 1001) | (1 << 17) | 1,
     2001: (1 << 2001) | (1 << 169) | 1,
+    10001: (1 << 10001) | (1 << 1328) | 1,
+    100001: (1 << 100001) | (1 << 17433) | 1,
 }
+
+
+def _binary_frobenius(a, modulus, steps):
+    n = modulus.bit_length() - 1
+    if steps >= 16 and n >= 256 and modulus.bit_count() <= 10:
+        _, taps = _sparse_reduction(modulus)
+        if taps:
+            result = field_frobenius(n, taps, a, steps)
+            if result is not None:
+                return result
+    for _ in range(steps):
+        a = _binary_square(a, modulus)
+    return a
 
 
 @lru_cache(maxsize=64)
@@ -405,6 +462,29 @@ def _validate_binary_modulus(modulus):
     n = modulus.bit_length() - 1
     root = _binary_rem(2, modulus)
     xpower = root
+    if n >= 256 and modulus.bit_count() <= 10:
+        # Rabin: require F | X^(2^n)-X and exclude factors of every
+        # degree dividing n/q for q prime in n. Short gcds reject common
+        # reducible candidates cheaply during the canonical modulus search.
+        checkpoints = set(range(1, 9))
+        remaining, q = n, 2
+        while q*q <= remaining:
+            if remaining % q == 0:
+                checkpoints.add(n//q)
+                while remaining % q == 0:
+                    remaining //= q
+            q += 1
+        if remaining > 1:
+            checkpoints.add(n//remaining)
+        previous = 0
+        for step in sorted(checkpoints):
+            xpower = _binary_frobenius(xpower, modulus, step-previous)
+            if _binary_gcd(xpower ^ root, modulus) != 1:
+                raise ValueError("reducible binary modulus")
+            previous = step
+        if _binary_frobenius(xpower, modulus, n-previous) != root:
+            raise ValueError("reducible binary modulus")
+        return
     for _ in range(n // 2):
         xpower = _binary_square(xpower, modulus)
         if _binary_gcd(xpower ^ root, modulus) != 1:
@@ -430,16 +510,34 @@ class BinaryField(_Field):
             return b if a else 0
         if b < 2:
             return a if b else 0
-        result = 0
-        while b:
-            bit = b & -b
-            result ^= a << (bit.bit_length() - 1)
-            b ^= bit
-        return _binary_rem(result, self.modulus)
+        return _binary_rem(_carryless_product(a, b), self.modulus)
 
     def square(self, a):
         self._check(a)
         return _binary_square(a, self.modulus)
+
+    def frobenius(self, a, steps):
+        """Apply consecutive Frobenius maps in the packed basis."""
+        self._check(a)
+        if type(steps) is not int or steps < 0:
+            raise ValueError("expected a nonnegative Frobenius count")
+        return _binary_frobenius(a, self.modulus, steps)
+
+    def pow(self, a, k):
+        if not isinstance(k, int) or k <= 0 or k.bit_length() < 64 or k.bit_count() > 16:
+            return super().pow(a, k)
+        self._check(a)
+        result, last = 1, 0
+        for bit in positions(k):
+            a = self.frobenius(a, bit - last)
+            result = self.mul(result, a)
+            last = bit
+        return result
+
+    @cached_property
+    def _dual_scale(self):
+        derivative = sum(1 << (i - 1) for i in positions(self.modulus) if i & 1)
+        return self.inv(derivative)
 
     @cached_property
     def _trace_mask(self):
@@ -469,6 +567,67 @@ class BinaryField(_Field):
             r ^= s << shift
             u ^= v << shift
         return _binary_rem(u, self.modulus)
+
+
+def trace_dual_apply(field, y):
+    """Apply the inverse trace Gram matrix in the binary polynomial basis.
+
+    Synthetic division gives b_j(alpha) = sum_{k>j} f_k alpha^(k-j-1).
+    Euler's dual basis has columns b_j(alpha)/F'(alpha). In F times the
+    n-bit reversal of y, the pair f_k*y_j has degree n+k-j-1. Discarding
+    the low n coefficients leaves exactly sum_j y_j*b_j, already of
+    degree below n. Each tap of a sparse F contributes one shifted word.
+    """
+    field._check(y)
+    if not y:
+        return 0
+    f, n = field.modulus, field.degree
+    numerator = 0
+    if y.bit_count() <= 8:
+        for j in positions(y):
+            numerator ^= f >> (j + 1)
+    else:
+        size = (n + 7) // 8
+        rev = int.from_bytes(y.to_bytes(size, "little").translate(_REVERSE), "big") >> (8*size-n)
+        if f.bit_count() <= 16:
+            for k in positions(f):
+                numerator ^= rev >> (n - k)
+        else:
+            numerator = _carryless_product(f, rev) >> n
+    return field.mul(numerator, field._dual_scale)
+
+
+class TraceDualColumns(Sequence):
+    """Indexable trace-dual columns using space linear in the field degree."""
+
+    def __init__(self, field):
+        self.field = field
+
+    def __len__(self):
+        return self.field.degree
+
+    def __getitem__(self, j):
+        if isinstance(j, slice):
+            return [self[i] for i in range(*j.indices(len(self)))]
+        if j < 0:
+            j += len(self)
+        if not 0 <= j < len(self):
+            raise IndexError("trace-dual column outside basis")
+        f = self.field
+        return f.mul(f.modulus >> (j + 1), f._dual_scale)
+
+    def __iter__(self):
+        field = self.field
+        scale, modulus = field._dual_scale, field.modulus
+        value = self[0]
+        for j in range(1, len(self)):
+            yield value
+            if (modulus >> j) & 1:
+                value ^= scale
+            if value & 1:
+                value ^= modulus
+            value >>= 1
+        yield value
 
 
 @lru_cache(maxsize=64)

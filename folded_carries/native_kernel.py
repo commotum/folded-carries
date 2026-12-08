@@ -52,6 +52,7 @@ def library():
                     "-Wall",
                     "-Wextra",
                     "-Werror",
+                    "-pthread",
                     "-shared",
                     "-fPIC",
                     str(source),
@@ -72,6 +73,11 @@ def _bind_library(lib):
     i, ptr = ct.c_int, ct.c_void_p
     word_ptr = ct.POINTER(ct.c_uint64)
 
+    lib.fc_field_frobenius.argtypes = [i, ptr, i, ptr, i]
+    lib.fc_field_frobenius.restype = i
+    lib.fc_field_product.argtypes = [ptr, ptr, ptr, ct.c_size_t]
+    lib.fc_field_product.restype = i
+
     # Track 1C: 64-bit word-packed GF(2) inversion
     lib.gf2_invert_matrix.argtypes = [ct.c_size_t, word_ptr, word_ptr]
     lib.gf2_invert_matrix.restype = i
@@ -89,15 +95,25 @@ def _bind_library(lib):
     lib.welch_plan_free.argtypes, lib.welch_plan_free.restype = [ptr], None
     lib.welch_plan_pack_and_free.argtypes = [ptr, i] + [ptr] * 5 + [i]
     lib.welch_plan_pack_and_free.restype = None
+    lib.welch_plan_view.argtypes = [ptr] * 5
+    lib.welch_plan_view.restype = ptr
+    lib.welch_plan_check_layout.argtypes = [ptr, ct.c_size_t, ptr, ct.c_size_t]
+    lib.welch_plan_check_layout.restype = i
+    lib.welch_plan_read_edges.argtypes = [ptr, ct.c_size_t, ct.c_size_t, ptr]
+    lib.welch_plan_read_edges.restype = None
 
     # Track 2B: arbitrary-L / NTT carry contraction and native slot power evaluation
     run_args = [i, i, i, i, ptr, i, ptr, ptr, i, ptr, ptr, ptr, i]
     eval_args = [i, i, i, ptr, i, i] + [ptr] * 15
     for fn, args in (
         (lib.carry_run_wide, run_args),
+        (lib.carry_run_wide_view, run_args[:8]+[i]+run_args[8:]+[i]),
+        (lib.carry_slot_precision_view, [i, i, i, i, ptr, ptr, i, i, ptr, i, ptr, ptr, ptr]),
         (lib.carry_slot_precision, [i, i, i, i, ptr, ptr, i, ptr, i, ptr, ptr, ptr]),
         (lib.carry_eval_and_run_wide, [i, i, i, i, ptr, i, ptr, ptr, i, ptr,
             i, i, ct.POINTER(ptr), ptr, ptr, i] + [ptr] * 12 + [i, ptr, ptr, i]),
+        (lib.carry_eval_and_run_threaded, [i, i, i, i, ptr, i, ptr, ptr, i, i, ptr,
+            i, i, ct.POINTER(ptr), ptr, ptr, i] + [ptr] * 12 + [i, ptr, ptr, i,i,i,i,ptr]),
         (lib.carry_run_wide_mode, run_args + [i]),
         (lib.eval_slot_powers_wide, eval_args),
         (lib.eval_slot_powers_wide_limbs, eval_args + [i]),
@@ -112,7 +128,7 @@ def _bind_library(lib):
     lib.teich_ctx_free.restype = None
     lib.teich_error.argtypes = []
     lib.teich_error.restype = ct.c_char_p
-    for routine in (lib.teich_lift_wide, lib.teich_conjugates_wide):
+    for routine in (lib.teich_lift_wide, lib.teich_conjugates_wide, lib.teich_welch_seeds_wide):
         routine.argtypes = [ptr, ptr, i, ptr]
         routine.restype = i
     lib.teich_pack_row_wide.argtypes = [ptr, i, i, ct.c_size_t, ptr, ct.c_size_t]
@@ -135,6 +151,46 @@ def _bind_library(lib):
 
 def addr(a):
     return ct.c_void_p(a.buffer_info()[0])
+
+
+def _packed_words(value, words):
+    raw = array("Q")
+    raw.frombytes(value.to_bytes(8 * words, "little"))
+    if sys.byteorder != "little":
+        raw.byteswap()
+    return raw
+
+
+def _from_packed_words(raw):
+    if sys.byteorder != "little":
+        raw.byteswap()
+    return int.from_bytes(raw, "little")
+
+
+def field_frobenius(n, lower, value, times):
+    """Return value raised to 2**times modulo a sparse polynomial."""
+    lib = library()
+    if lib is None or n >= 1 << 31 or times >= 1 << 31:
+        return None
+    exponents = array("i", lower)
+    packed = _packed_words(value, (n + 63) // 64)
+    if lib.fc_field_frobenius(n, addr(exponents), len(exponents), addr(packed), times):
+        raise ArithmeticError("packed binary Frobenius failed")
+    return _from_packed_words(packed)
+
+
+def field_product(a, b):
+    """Return the ordinary carryless product, or None on portable-only CPUs."""
+    lib = library()
+    if lib is None:
+        return None
+    words = (max(a.bit_length(), b.bit_length()) + 63) // 64
+    left, right = _packed_words(a, words), _packed_words(b, words)
+    out = array("Q", [0]) * (2 * words)
+    status = lib.fc_field_product(addr(out), addr(left), addr(right), words)
+    if status < 0:
+        raise ArithmeticError("packed binary multiplication failed")
+    return _from_packed_words(out) if status else None
 
 
 def invert_matrix(columns):
@@ -222,6 +278,10 @@ class NativeTeichContext:
     def conjugates_limbs(self, c):
         """Return n consecutive lifts, in Frobenius orbit order starting at c."""
         return self._run(c, self._lib.teich_conjugates_wide, self.n * self.words)
+
+    def welch_seeds(self, c):
+        """Return the three narrow Teichmüller rows C_0, C_h and C_{2h}."""
+        return self._run(c, self._lib.teich_welch_seeds_wide, 3*self.words)
 
     def _pack_rows(self, limbs, stride):
         row = array("Q", [0]) * ((self.n * stride + 63) // 64)
@@ -337,6 +397,19 @@ class NativeGraph:
         self.factor_W, self.factors = _pack_factors(ids)
         self.run_native = lib.carry_run_wide
 
+    def native_addresses(self):
+        d = addr(self.desc)
+        if isinstance(self.edges, _WelchEdges):
+            if len(self.desc) % 6 or len(self.desc)//6 >= 1 << 31 or len(self.edges) % 4:
+                raise ValueError("invalid Welch descriptor or edge array length")
+            layout = self.edges.lib.welch_plan_check_layout(
+                self.edges.plan, len(self.desc)//6, d, len(self.edges)//4)
+            if layout < 0:
+                raise ValueError("Welch descriptors exceed the available edge records")
+            if layout and self.edges.flat is None:
+                return d, self.edges.view, 1
+        return d, addr(self.edges), 0
+
     def run_from_limbs(self, ring, local_powers_buf, J, scalar=False):
         """Contract flat array('Q') powers and return (J+1)*n*ceil(L/64) words.
 
@@ -358,20 +431,19 @@ class NativeGraph:
             raise ValueError("local power buffer shape does not match graph and ring")
         lower = array("i", ring.lower)
         out = array("Q", [0]) * ((J + 1) * words)
-        rc = lib.carry_run_wide(
+        rc = lib.carry_run_wide_view(
             ring.n,
             J,
             ring.p,
             len(lower),
             addr(lower),
             len(self.desc) // 6,
-            addr(self.desc),
-            addr(self.edges),
+            *self.native_addresses(),
             self.factor_W,
             addr(self.factors),
             addr(local_powers_buf),
             addr(out),
-            int(scalar),
+            int(scalar), 0,
         )
         if rc:
             raise ValueError("native carry contraction failed for the supplied graph and ring")
@@ -455,12 +527,102 @@ def _pack_welch_python(graph, h, s):
         pos = end
 
 
+class _WelchEdges:
+    """Canonical four-word records backed by the native shared transition tables."""
+
+    typecode, itemsize = "I", 4
+
+    def __init__(self, lib, plan, view, count, owner=None):
+        self.lib, self.plan, self.view, self.count = lib, plan, view, count
+        self.owner = owner
+        self.flat = None
+        self.lock = Lock()
+
+    def __del__(self):
+        if self.owner is None:
+            self.lib.welch_plan_free(self.plan)
+
+    def __copy__(self):
+        if self.flat is not None:
+            return self.flat[:]
+        owner = self if self.owner is None else self.owner
+        return _WelchEdges(self.lib, self.plan, self.view, self.count, owner)
+
+    def __deepcopy__(self, memo):
+        return self.__copy__()
+
+    def __len__(self):
+        return 4*self.count if self.flat is None else len(self.flat)
+
+    def _read(self, start, stop):
+        first, end = start//4, (stop+3)//4
+        rows = array("I", [0])*(4*(end-first))
+        self.lib.welch_plan_read_edges(self.plan, first, end-first, addr(rows))
+        if start%4 or stop%4:
+            return rows[start%4:start%4+stop-start]
+        return rows
+
+    def __iter__(self):
+        if self.flat is not None:
+            yield from self.flat
+            return
+        for i in range(0, len(self), 16384):
+            yield from self._read(i, min(i+16384, len(self)))
+
+    def __getitem__(self, key):
+        if self.flat is not None:
+            return self.flat[key]
+        if isinstance(key, slice):
+            start, end, step = key.indices(len(self))
+            if step == 1:
+                return self._read(start, end) if end>start else array("I")
+            return array("I", (self[i] for i in range(start,end,step)))
+        if key < 0:
+            key += len(self)
+        if not 0 <= key < len(self):
+            raise IndexError(key)
+        return self._read(key,key+1)[0]
+
+    def _materialize(self):
+        if self.flat is None:
+            with self.lock:
+                if self.flat is None:
+                    self.flat = self._read(0, len(self))
+        return self.flat
+
+    def __setitem__(self, key, value):
+        self._materialize()[key] = value
+
+    def __delitem__(self, key):
+        del self._materialize()[key]
+
+    def __eq__(self, other):
+        if isinstance(other, _WelchEdges):
+            if self.plan == other.plan and self.flat is None and other.flat is None:
+                return True
+            other = other._materialize()
+        return self._materialize() == other
+
+    def __buffer__(self, flags):
+        return memoryview(self._materialize())
+
+    def buffer_info(self):
+        return self._materialize().buffer_info()
+
+    def __getattr__(self, name):
+        # array methods such as append(), byteswap() and tobytes() operate on
+        # the same buffer that the next native contraction will borrow.
+        if name.startswith("_") or not hasattr(array, name):
+            raise AttributeError(name)
+        return getattr(self._materialize(), name)
+
+
 def plan_welch_native(h, s):
     """Return the packed O(n) Welch graph, independently of contraction precision.
 
     s=0 plans support and s=1 plans signed evaluation. Uses factor_W = 1 whenever
-    every interned binomial factor fits in 64 bits (all n <= ~9,600) so wide
-    contraction hits the fast word-factor and spectral-batching paths.
+    every interned binomial factor fits in 64 bits. Wider factors retain all
+    their limbs independently of the requested contraction precision.
     """
     degree_caps(h, s)
     if h + 2 + s > (1 << 31) - 1:
@@ -482,17 +644,26 @@ def plan_welch_native(h, s):
         starts, edges, live, num_factors, num_indices, _, _ = counts
         graph.num_starts, graph.live_states = starts, live
         graph.desc = array("i", [0]) * (6 * h * starts)
-        graph.edges = array("I", [0]) * (4 * edges)
         factors_128 = array("Q", [0]) * (2 * num_factors)
         graph.factor_pairs = array("I", [0]) * (2 * num_factors)
-        index_counts = array("i", [0]) * h
         indices = array("i", [0]) * num_indices
         lib.welch_plan_factor_pairs(plan, addr(graph.factor_pairs))
-        buffers = tuple(map(addr, (graph.desc, graph.edges, factors_128, index_counts, indices)))
-    except BaseException:
-        lib.welch_plan_free(plan)
-        raise
-    lib.welch_plan_pack_and_free(plan, h, *buffers, 0)
+        if h >= 256:
+            graph.slot_offsets = array("i", [0]) * (h+1)
+            view = lib.welch_plan_view(plan, addr(graph.desc), addr(factors_128),
+                                       addr(graph.slot_offsets), addr(indices))
+            graph.edges = _WelchEdges(lib, plan, view, edges)
+            plan = None  # transfer ownership of the native buffers
+        else:
+            graph.edges = array("I", [0]) * (4 * edges)
+            index_counts = array("i", [0]) * h
+            buffers = tuple(map(addr, (graph.desc, graph.edges, factors_128, index_counts, indices)))
+            lib.welch_plan_pack_and_free(plan, h, *buffers, 0)
+            plan = None
+            graph.slot_offsets = list(accumulate(index_counts, initial=0))
+    finally:
+        if plan:
+            lib.welch_plan_free(plan)
     # Compact factors to single uint64 limbs when all high words vanish (valid for C(j,6) < 2^128).
     if h > 2_500_000:
         pairs = iter(graph.factor_pairs)
@@ -503,10 +674,9 @@ def plan_welch_native(h, s):
     else:
         graph.factor_W = 2
         graph.factors = factors_128
-    graph.slot_offsets = list(accumulate(index_counts, initial=0))
-    graph.indices = [
-        list(indices[a:b]) for a, b in zip(graph.slot_offsets, graph.slot_offsets[1:])
-    ]
+    # Expose independent mutable rows, as in the flat and Python planners.
+    graph.indices = [list(indices[a:b])
+                     for a, b in zip(graph.slot_offsets, graph.slot_offsets[1:])]
     return graph
 
 

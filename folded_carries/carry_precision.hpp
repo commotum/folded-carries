@@ -37,6 +37,38 @@ public:
     std::vector<int> unit_destination;
     std::vector<int> destination_shift;
     std::vector<Size> offsets;
+    // Number of normalized low bits of each state that can reach a terminal.
+    std::vector<unsigned char> required;
+
+    template<class Graph, class Edge>
+    void trace_required(const Graph& graph, const Edge* edges) {
+        required.resize(destination_shift.size());
+        for (Size q = graph.slices.size(); q-- > 0;) {
+            const auto& s = graph.slices[q];
+            if (s.last) {
+                for (Size d = 0; d < s.destinations; ++d)
+                    required[offsets[q]+d] = std::min(precision, L-destination_shift[offsets[q]+d]);
+            }
+            if (s.first) continue;
+            for (Size j = 0; j < s.count; ++j) {
+                const auto e = s.edge(edges,j);
+                const int demand = required[offsets[q]+e.dst];
+                if (!demand) continue;
+                const int bits = demand-edge_shift(q,s,e);
+                auto& prev = required[offsets[q-1]+e.src];
+                if (bits > prev) prev = static_cast<unsigned char>(bits);
+            }
+        }
+    }
+
+    static Word odd_part_low(const Word* f, Size width, int valuation) {
+        const Size k = Size(valuation)/64;
+        const unsigned b = unsigned(valuation)%64;
+        if (k >= width) return 0;
+        Word low = f[k] >> b;
+        if (b && k+1 < width) low |= f[k+1] << (64-b);
+        return low;
+    }
 
     static int factor_v2(const Word* f, Size width, int precision_limit) {
         const Size used = std::min(width, (Size(precision_limit)+63)/64);
@@ -71,7 +103,7 @@ public:
             for (Size j = 0; j < s.count; ++j) {
                 if (!edges || !factors || !local_v2 || !recipe_ids)
                     throw std::invalid_argument("missing carry precision inputs");
-                const auto& e = edges[s.edge_begin+j];
+                const auto& e = s.edge(edges,j);
                 if (e.src >= s.sources || e.dst >= s.destinations || e.power >= s.num ||
                         local_v2[s.offset+e.power] < 0)
                     throw std::invalid_argument("invalid carry precision edge");
@@ -87,7 +119,7 @@ public:
             if (s.last) {
                 // An entire path consisting of unit edges contributes exactly
                 // one to its terminal moment, independently of the input.
-                unit_destination.push_back(unit ? int(edges[s.edge_begin].dst) : -1);
+                unit_destination.push_back(unit ? int(s.edge(edges,0).dst) : -1);
                 if (!unit) {
                     for (Size d = 0; d < s.destinations; ++d)
                         precision = std::max(precision,L-destination_shift[offsets[q]+d]);

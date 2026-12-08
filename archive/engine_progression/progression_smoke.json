@@ -1,0 +1,288 @@
+{
+  "mode": "smoke",
+  "degrees": [
+    31,
+    61
+  ],
+  "coefficient": 3,
+  "seed_base": 503068,
+  "host": {
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "python": "3.13.5",
+    "machine": "x86_64"
+  },
+  "protocol": {
+    "setup": "Prebuilt native library loaded, then time canonical modulus selection and FoldedPower.",
+    "signed": "Median of three distinct fresh labels, starting with y=5. Exact signs are W / 2^((n+1)/2).",
+    "support": "Incremental zero-slack graph setup followed by one support query at y=5.",
+    "born": "One zero-slack sample with Random(seed_base + 1009*n + coefficient). SHA-256 covers the accepted word in ceil(n/8) little-endian bytes.",
+    "memory": "Each cell reads its own Linux VmHWM in KiB after checking the draw. MB is decimal."
+  },
+  "equivalence": "All rows at each width agreed on the field, labels, signs, support, accepted word, SHA-256, and proposal count.",
+  "rows": [
+    {
+      "generation": "gen0",
+      "n": 31,
+      "threads": 1,
+      "setup_s": 0.34244498604675755,
+      "signed_s": 0.05142220499692485,
+      "support_setup_s": 0.23641735600540414,
+      "support_s": 0.01036275498336181,
+      "born_s": 0.02084754197858274,
+      "born_proposals": 2,
+      "vmhwm_kib": 61148,
+      "peak_rss_mb": 62.615552,
+      "walsh_sign": -1,
+      "born_sha256": "8d71f110c6e9b1d824e737df890423d3e367d14fa82a8fb081de29e970324ea9",
+      "modulus_hex": "0x80000009",
+      "signed_labels_hex": [
+        "0x5",
+        "0x7448fb44",
+        "0x4ed28970"
+      ],
+      "signed_signs": [
+        -1,
+        0,
+        0
+      ],
+      "signed_query_s": [
+        0.05211688100825995,
+        0.05142220499692485,
+        0.05116814997745678
+      ],
+      "support_nonzero": true,
+      "born_word_hex": "0x31e6d370"
+    },
+    {
+      "generation": "gen1",
+      "n": 31,
+      "threads": 1,
+      "setup_s": 0.004925238026771694,
+      "signed_s": 0.008342675981111825,
+      "support_setup_s": 0.0010184050188399851,
+      "support_s": 0.0012636530445888638,
+      "born_s": 0.00251429300988093,
+      "born_proposals": 2,
+      "vmhwm_kib": 28904,
+      "peak_rss_mb": 29.597696,
+      "walsh_sign": -1,
+      "born_sha256": "8d71f110c6e9b1d824e737df890423d3e367d14fa82a8fb081de29e970324ea9",
+      "modulus_hex": "0x80000009",
+      "signed_labels_hex": [
+        "0x5",
+        "0x7448fb44",
+        "0x4ed28970"
+      ],
+      "signed_signs": [
+        -1,
+        0,
+        0
+      ],
+      "signed_query_s": [
+        0.008422378043178469,
+        0.008342675981111825,
+        0.008251330989878625
+      ],
+      "support_nonzero": true,
+      "born_word_hex": "0x31e6d370"
+    },
+    {
+      "generation": "gen2",
+      "n": 31,
+      "threads": 1,
+      "setup_s": 0.006829235004261136,
+      "signed_s": 0.009030750021338463,
+      "support_setup_s": 0.0009363489807583392,
+      "support_s": 0.0011634620022960007,
+      "born_s": 0.0022489759721793234,
+      "born_proposals": 2,
+      "vmhwm_kib": 29200,
+      "peak_rss_mb": 29.9008,
+      "walsh_sign": -1,
+      "born_sha256": "8d71f110c6e9b1d824e737df890423d3e367d14fa82a8fb081de29e970324ea9",
+      "modulus_hex": "0x80000009",
+      "signed_labels_hex": [
+        "0x5",
+        "0x7448fb44",
+        "0x4ed28970"
+      ],
+      "signed_signs": [
+        -1,
+        0,
+        0
+      ],
+      "signed_query_s": [
+        0.009161380003206432,
+        0.009030750021338463,
+        0.009003859013319016
+      ],
+      "support_nonzero": true,
+      "born_word_hex": "0x31e6d370"
+    },
+    {
+      "generation": "gen3",
+      "n": 31,
+      "threads": 1,
+      "setup_s": 0.00731490203179419,
+      "signed_s": 0.010424072039313614,
+      "support_setup_s": 0.0009984580101445317,
+      "support_s": 0.001279613992664963,
+      "born_s": 0.0025143229868263006,
+      "born_proposals": 2,
+      "vmhwm_kib": 29300,
+      "peak_rss_mb": 30.0032,
+      "walsh_sign": -1,
+      "born_sha256": "8d71f110c6e9b1d824e737df890423d3e367d14fa82a8fb081de29e970324ea9",
+      "modulus_hex": "0x80000009",
+      "signed_labels_hex": [
+        "0x5",
+        "0x7448fb44",
+        "0x4ed28970"
+      ],
+      "signed_signs": [
+        -1,
+        0,
+        0
+      ],
+      "signed_query_s": [
+        0.010561482980847359,
+        0.010413191048428416,
+        0.010424072039313614
+      ],
+      "support_nonzero": true,
+      "born_word_hex": "0x31e6d370"
+    },
+    {
+      "generation": "gen0",
+      "n": 61,
+      "threads": 1,
+      "setup_s": 5.399506958958227,
+      "signed_s": 0.4088432669523172,
+      "support_setup_s": 4.040611594973598,
+      "support_s": 0.07854330097325146,
+      "born_s": 0.16198103997157887,
+      "born_proposals": 2,
+      "vmhwm_kib": 378768,
+      "peak_rss_mb": 387.858432,
+      "walsh_sign": 0,
+      "born_sha256": "5a3d688255f7fadf9284432e9d1355f36b76483b3a52a98db94e563bdd9cc7b9",
+      "modulus_hex": "0x2000000000000027",
+      "signed_labels_hex": [
+        "0x5",
+        "0x19dc372dcc561bbd",
+        "0x1c0726150cddf69d"
+      ],
+      "signed_signs": [
+        0,
+        0,
+        0
+      ],
+      "signed_query_s": [
+        0.40733867295784876,
+        0.4088432669523172,
+        0.4128127949661575
+      ],
+      "support_nonzero": false,
+      "born_word_hex": "0x17e01ede578a15ad"
+    },
+    {
+      "generation": "gen1",
+      "n": 61,
+      "threads": 1,
+      "setup_s": 0.010900249995756894,
+      "signed_s": 0.07752397301374003,
+      "support_setup_s": 0.001659208966884762,
+      "support_s": 0.011683705961331725,
+      "born_s": 0.02294172899564728,
+      "born_proposals": 2,
+      "vmhwm_kib": 29496,
+      "peak_rss_mb": 30.203904,
+      "walsh_sign": 0,
+      "born_sha256": "5a3d688255f7fadf9284432e9d1355f36b76483b3a52a98db94e563bdd9cc7b9",
+      "modulus_hex": "0x2000000000000027",
+      "signed_labels_hex": [
+        "0x5",
+        "0x19dc372dcc561bbd",
+        "0x1c0726150cddf69d"
+      ],
+      "signed_signs": [
+        0,
+        0,
+        0
+      ],
+      "signed_query_s": [
+        0.07765436102636158,
+        0.07751841295976192,
+        0.07752397301374003
+      ],
+      "support_nonzero": false,
+      "born_word_hex": "0x17e01ede578a15ad"
+    },
+    {
+      "generation": "gen2",
+      "n": 61,
+      "threads": 1,
+      "setup_s": 0.014444289030507207,
+      "signed_s": 0.04837757197674364,
+      "support_setup_s": 0.001867818005848676,
+      "support_s": 0.004572773992549628,
+      "born_s": 0.008111672999802977,
+      "born_proposals": 2,
+      "vmhwm_kib": 29504,
+      "peak_rss_mb": 30.212096,
+      "walsh_sign": 0,
+      "born_sha256": "5a3d688255f7fadf9284432e9d1355f36b76483b3a52a98db94e563bdd9cc7b9",
+      "modulus_hex": "0x2000000000000027",
+      "signed_labels_hex": [
+        "0x5",
+        "0x19dc372dcc561bbd",
+        "0x1c0726150cddf69d"
+      ],
+      "signed_signs": [
+        0,
+        0,
+        0
+      ],
+      "signed_query_s": [
+        0.04837757197674364,
+        0.048344958981033415,
+        0.0490691929589957
+      ],
+      "support_nonzero": false,
+      "born_word_hex": "0x17e01ede578a15ad"
+    },
+    {
+      "generation": "gen3",
+      "n": 61,
+      "threads": 1,
+      "setup_s": 0.014358645013999194,
+      "signed_s": 0.05059879395412281,
+      "support_setup_s": 0.001956777006853372,
+      "support_s": 0.0042551670339889824,
+      "born_s": 0.00870909501099959,
+      "born_proposals": 2,
+      "vmhwm_kib": 29584,
+      "peak_rss_mb": 30.294016,
+      "walsh_sign": 0,
+      "born_sha256": "5a3d688255f7fadf9284432e9d1355f36b76483b3a52a98db94e563bdd9cc7b9",
+      "modulus_hex": "0x2000000000000027",
+      "signed_labels_hex": [
+        "0x5",
+        "0x19dc372dcc561bbd",
+        "0x1c0726150cddf69d"
+      ],
+      "signed_signs": [
+        0,
+        0,
+        0
+      ],
+      "signed_query_s": [
+        0.05029445397667587,
+        0.05059879395412281,
+        0.05115850397851318
+      ],
+      "support_nonzero": false,
+      "born_word_hex": "0x17e01ede578a15ad"
+    }
+  ]
+}

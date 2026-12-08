@@ -8,6 +8,7 @@ All public bit masks are little-endian. Supports:
   - FastLaurent: Laurent-coupled trilinear field centers.
 """
 
+import os
 from array import array
 from collections import defaultdict
 from fractions import Fraction
@@ -601,8 +602,20 @@ class ShortBlockGraph:
         return moments
 
 
+def _thread_count(threads):
+    if threads is None:
+        threads = int(os.environ.get("FOLDED_CARRIES_THREADS", "1"))
+    if type(threads) is not int or not 1 <= threads < 2**31:
+        raise ValueError("threads must be a positive C int")
+    return threads
+
+
 class FoldedCarryEngine:
-    """Query-independent folded 2-adic cyclic-carry engine for a signed stencil."""
+    """Query-independent folded 2-adic cyclic-carry engine for a signed stencil.
+
+    threads chooses the worker count for each native slot-major query. Omitting
+    it uses FOLDED_CARRIES_THREADS, which defaults to one.
+    """
 
     def __init__(
         self,
@@ -616,7 +629,9 @@ class FoldedCarryEngine:
         limit=None,
         ring_bits=None,
         native=True,
+        threads=None,
     ):
+        self.threads = _thread_count(threads)
         self.field = field
         b = len(stencils[0])
         if not (
@@ -654,8 +669,31 @@ class FoldedCarryEngine:
             self._orbit_ring = (self.ring if orbit_bits == self.ring.p else
                                 FastRing(field, orbit_bits, native=native))
             self._conjugate_limbs = self._limb_cache(self.ring)
-            self._query_orbit = (self._conjugate_limbs if self._orbit_ring is self.ring else
-                                 self._limb_cache(self._orbit_ring))
+            self._set_streaming(self.native_powers.welch and orbit_bits <= 64 and field.degree >= 257)
+
+    def set_threads(self, threads):
+        """Use this many native contraction workers per query."""
+        self.threads = _thread_count(threads)
+
+    def _set_streaming(self, enabled):
+        ring = self._orbit_ring
+        self._borrowed_orbit = None
+        if enabled:
+            if not self.native_powers.welch or ring.p > 64:
+                raise ValueError("streaming requires a narrow Welch orbit")
+            self._query_orbit = lru_cache(maxsize=2)(ring._teich_context.welch_seeds)
+        else:
+            self._query_orbit = (self._conjugate_limbs if ring is self.ring else
+                                 self._limb_cache(ring))
+        self._streaming = enabled
+
+    def _probe_slots(self, coefficients, slot_count=55):
+        if not 6 <= slot_count < self.h or self._orbit_ring.p >= self.ring.p:
+            raise ValueError("probe requires a narrow query with at least six nonterminal slots")
+        return self.native_powers.evaluate_and_run(
+            self.ring, self._orbit_ring, [self._orbit(c) for c in coefficients],
+            (1,) * len(coefficients), self.J, False, threads=self.threads,
+            compact=True, slot_limit=slot_count)
 
     def _limb_cache(self, ring):
         words = ring.n * ring.n * ((ring.p+63)//64)
@@ -685,14 +723,15 @@ class FoldedCarryEngine:
         if self.native_powers is not None:
             if self.native_powers.uniform:
                 if (source is not None and source.native_powers is not None
-                        and source.native_powers.uniform and self.field.modulus == source.field.modulus
+                        and source.native_powers.uniform and self._streaming == source._streaming
+                        and self.field.modulus == source.field.modulus
                         and self._orbit_ring.p <= source._orbit_ring.p
                         and (self._orbit_ring.p-1)//64 == (source._orbit_ring.p-1)//64):
                     # Slot assembly reduces every coefficient to its destination
                     # precision. Equal limb strides allow direct use of the lift.
                     self._borrowed_orbit = (c, source._orbit(c))
                 else:
-                    self._orbit(c)
+                    self._borrowed_orbit = (c, self._orbit(c))
             else:
                 self._conjugate_limbs(c)
         else:
@@ -707,9 +746,11 @@ class FoldedCarryEngine:
         if self.native_powers is not None:
             if self.native_powers.uniform:
                 orbits = [self._orbit(c) for c in coefficients]
+                compact = self._orbit_ring.p < self.ring.p
                 raw = self.native_powers.evaluate_and_run(
-                    self.ring, self._orbit_ring, orbits, mult, self.J, all(c <= 1 for c in coefficients))
-                return self._descend(scalar_moments(self.ring, raw))
+                    self.ring, self._orbit_ring, orbits, mult, self.J, all(c <= 1 for c in coefficients),
+                    threads=self.threads, compact=compact)
+                return self._descend(raw if compact else scalar_moments(self.ring, raw))
             if len(coefficients) == 1:
                 tables = self._conjugate_limbs(coefficients[0])
             else:
@@ -753,7 +794,8 @@ class FoldedCarryEngine:
     def _descend(self, raw):
         if any(c > self.ring.mask for c in raw):
             raise ArithmeticError("moment did not descend to the scalar subring")
-        return [v * ((1 << self.field.degree) - 1) & self.ring.mask for v in raw]
+        factor = -1 if self.ring.p <= self.field.degree else (1 << self.field.degree) - 1
+        return [v * factor & self.ring.mask for v in raw]
 
     def character(self, coefficients, multipliers=None):
         if self.table is None or self.J != len(self.table) - 1:
@@ -900,13 +942,16 @@ def _uniform_below(limit, getbits):
 class FoldedPower:
     """Exact signed Welch / Niho1 / Niho2 / Dobbertin evaluator and exact Born sampler.
 
+    threads sets the worker count for signed and support queries. The default
+    comes from FOLDED_CARRIES_THREADS, or one when unset.
+
     For Welch, uses the exact 2-term mod-4 sign formula (halving 2-adic guard precision to
     L = 2 + v_2((h+2)!)) and an optional zero-slack 1-bit J = h+1 Born sampler.
     For Dobbertin, isolates the <= 4 exceptional frequencies E_a = {0} U {beta : beta^d = a}
     and performs exact disjoint-mixture rejection sampling in <= 5 expected proposals.
     """
 
-    def __init__(self, modulus, a, family, *, native=True, welch_mod4=True):
+    def __init__(self, modulus, a, family, *, native=True, welch_mod4=True, threads=None):
         self.field = f = Field(modulus)
         self.n = n = f.degree
         old.check_word(a, n)
@@ -922,6 +967,7 @@ class FoldedPower:
             h, delta, s = n // 5, 0, (-1, 1, 1, 1, 1)
         else:
             raise ValueError("field degree outside the requested exponent family")
+        self.threads = _thread_count(threads)
         self.h, self.delta, self.stencil = h, delta, s
         self.d = sum(v << (j * h) for j, v in enumerate(s))
         self.family, self.a, self._native = family, a, native
@@ -951,7 +997,7 @@ class FoldedPower:
                 bound=(1 << (h + 1)) + 1,
                 limit=J,
                 ring_bits=ring_bits,
-                native=native,
+                native=native, threads=self.threads,
             )
         else:
             if family == "Dobbertin":
@@ -960,9 +1006,16 @@ class FoldedPower:
             else:
                 bound = (1 << ((n + 1) // 2)) + 1
             self.engine = FoldedCarryEngine(
-                f, h, delta, [s, (1,) + (0,) * (len(s) - 1)], 2, bound, native=native
+                f, h, delta, [s, (1,) + (0,) * (len(s) - 1)], 2, bound, native=native, threads=self.threads
             )
         self.engine.warm_conjugates(a)
+
+    def set_threads(self, threads):
+        """Set the worker count for this model and its support engine."""
+        self.threads = _thread_count(threads)
+        self.engine.set_threads(self.threads)
+        if self._support_engine is not None:
+            self._support_engine.set_threads(self.threads)
 
     def _welch_from_moments(self, moments):
         h = self.h
@@ -1020,7 +1073,7 @@ class FoldedPower:
                 bound=(1 << (h + 1)) + 1,
                 limit=h + 1,
                 ring_bits=1 + v1,
-                native=self._native,
+                native=self._native, threads=self.threads,
             )
             eng.warm_conjugates(self.a, source=self.engine)
             self._support_engine = eng

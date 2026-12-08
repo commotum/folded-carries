@@ -4,15 +4,15 @@
 #include "ring_rl.hpp"
 #include "eval_slot_powers_wide.hpp"
 #include "carry_precision.hpp"
+#include "welch_edges.hpp"
+#include "slot_workers.hpp"
 #include "narrow_product.hpp"
+#include "narrow_state.hpp"
 #include "wide_dispatch.hpp"
 
+#include <chrono>
 #include <numeric>
 #include <optional>
-
-struct Edge {
-    std::uint32_t src, dst, power, factor;
-};
 
 namespace fc_contract {
 using U = std::uint64_t;
@@ -23,13 +23,19 @@ using fc_ring::NttRep;
 using fc_ring::NttSum;
 
 struct Slice {
-    bool first, last;
+    bool first, last, compressed;
     Size sources, destinations, count, offset, num, edge_begin;
+    Edge edge(const Edge* data, Size j) const {
+        if (compressed)
+            return reinterpret_cast<const welch::EdgeTable*>(data)->at(edge_begin,j);
+        return data[edge_begin+j];
+    }
 };
 
 struct Cursor {
     bool first = true;
-    Size sources = 1, edge_begin = 0;
+    Size sources = 1, edge_begin = 0, layer = 0;
+    bool compressed = false;
 
     Slice take(const int* d, Size moments, Size max_rows, bool has_data) {
         if (bool(d[0]) != first || d[2] < 0 || d[3] < 0 || d[4] < 0 || d[5] < 0 ||
@@ -37,7 +43,9 @@ struct Cursor {
             throw std::invalid_argument("invalid carry graph descriptor");
         const bool last = d[1] != 0;
         const Size dests = last ? moments : Size(d[2]);
-        Slice s{first,last,sources,dests,Size(d[3]),Size(d[4]),Size(d[5]),edge_begin};
+        Slice s{first,last,compressed,sources,dests,Size(d[3]),Size(d[4]),Size(d[5]),
+                compressed ? layer : edge_begin};
+        ++layer;
         first = last;
         sources = last ? 1 : dests;
         edge_begin += s.count;
@@ -55,8 +63,9 @@ struct Graph {
     std::vector<Slice> slices;
     Size path_length = 0;
     bool uniform = true;
-    Graph(int layers, const int* desc, Size moments, Size max_rows, bool has_data) {
+    Graph(int layers, const int* desc, Size moments, Size max_rows, bool has_data, bool compressed = false) {
         Cursor cursor;
+        cursor.compressed=compressed;
         Size slot = 0;
         slices.reserve(layers);
         for (int i = 0; i < layers; ++i) {
@@ -134,12 +143,23 @@ template<class T> class WordPowers {
     T mask;
     std::vector<T> decoded;
     std::vector<Size> degrees;
+    std::unique_ptr<std::once_flag[]> locks;
+    const bool shared;
 public:
     std::vector<NarrowProduct::Snapshot> spectra;
-    WordPowers(const U* p, Size step, Size degree, Size count, T m)
-        : base(p), stride(step), n(degree), mask(m), degrees(count, Size(-1)) {
+    WordPowers(const U* p, Size step, Size degree, Size count, T m, bool parallel = false)
+        : base(p), stride(step), n(degree), mask(m), degrees(count, Size(-1)),
+          locks(parallel ? new std::once_flag[count] : nullptr), shared(parallel) {
+        if (parallel) spectra.resize(count);
         if constexpr (sizeof(T) != sizeof(U))
             decoded.resize(fc_ring::detail::checked_product(count,n));
+    }
+
+    const NarrowProduct::Snapshot& spectrum(Size i, const NarrowProduct& kernel,
+                                             const U* data, Size length) {
+        if (!shared) return snapshot(spectra,degrees.size(),i,kernel,data,length);
+        std::call_once(locks[i],[&]{ kernel.forward(spectra[i],data,length); });
+        return spectra[i];
     }
 
     const T* get(Size i, Size& length) {
@@ -157,6 +177,12 @@ public:
         length = degrees[i];
         return b;
     }
+    void prepare() {
+        if (!shared) return;
+        Size length;
+        for (Size i=0; i<degrees.size(); ++i) get(i,length);
+    }
+
 };
 
 // The polynomial product runs in the native unsigned word ring. Its low P
@@ -174,7 +200,7 @@ template<class T> class WordContraction {
         if constexpr (sizeof(T) == sizeof(U)) {
             if (narrow.caches(na,nb)) {
                 const auto& fa = snapshot(sources,s.sources,e.src,narrow,a,na);
-                const auto& fb = snapshot(local.spectra,s.num,e.power,narrow,b,nb);
+                const auto& fb = local.spectrum(e.power,narrow,b,nb);
                 narrow.from_snapshots(tmp.data(),fa,fb,na+nb-1);
                 return;
             }
@@ -199,7 +225,7 @@ public:
 
     template<class Factor>
     void slice(const Slice& s, const Edge* edges, Factor factor, WordPowers<T>& local,
-               std::vector<T>& state, T* final, Size final_stride) {
+               std::vector<T>& state, T* final, Size final_stride, const int* final_map = nullptr) {
         const T unit = 1;
         const T* sources = s.first ? &unit : state.data();
         if (!s.last) next.assign(fc_ring::detail::checked_product(s.destinations,n),0);
@@ -208,7 +234,7 @@ public:
         std::vector<NarrowProduct::Snapshot> spectra;
         src_degree.assign(s.sources, s.first ? Size(1) : Size(-1));
         for (Size j=0; j<s.count; ++j) {
-            const auto& e = edges[s.edge_begin+j];
+            const auto& e = s.edge(edges,j);
             check_edge(s,e);
             const T f = factor(e);
             if (!f) continue;
@@ -222,7 +248,7 @@ public:
             Size nb;
             const T* b = local.get(e.power,nb);
             if (!nb) continue;
-            T* c = dst+Size(e.dst)*stride;
+            T* c = dst+Size(s.last && final_map ? final_map[e.dst] : int(e.dst))*stride;
             if (nb == 1) {
                 const T t = b[0]*f;
                 for (Size i=0; i<na; ++i) c[i] += a[i]*t;
@@ -244,7 +270,7 @@ public:
 template<class T, class Provider>
 void direct_slots(const RingRL& r, Size stride, Size moments, const Graph& graph,
                   const int* lower, int lower_count, const Edge* edges, Size fw,
-                  const U* factors, U* out, Provider&& get_slot) {
+                  const U* factors, U* out, Provider&& get_slot, int threads=1) {
     const T mask = ~T(0) >> (sizeof(T)*8-r.L);
     WordContraction<T> run(r.n,lower,lower_count,mask);
     std::vector<T> result(fc_ring::detail::checked_product(moments,r.n));
@@ -257,11 +283,22 @@ void direct_slots(const RingRL& r, Size stride, Size moments, const Graph& graph
     const Size h = graph.path_length;
     if (h && graph.uniform) {
         std::vector<std::vector<T>> states(graph.slices.size()/h);
+        SlotWorkers pool(threads,states.size());
+        std::vector<WordContraction<T>> extra;
+        for (Size k=1; k<pool.size(); ++k) extra.emplace_back(r.n,lower,lower_count,mask);
+        std::vector<std::vector<T>> partial(pool.size()>1 ? states.size() : 0);
         for (Size i=0; i<h; ++i) {
-            WordPowers<T> bank(get_slot(i),stride,r.n,graph.slices[i].num,mask);
-            for (Size j=0; j<states.size(); ++j)
-                run.slice(graph.slices[j*h+i],edges,factor,bank,states[j],result.data(),r.n);
+            WordPowers<T> bank(get_slot(i),stride,r.n,graph.slices[i].num,mask,pool.size()>1);
+            bank.prepare();
+            pool.run(states.size(),[&](Size worker, Size j) {
+                const auto& s=graph.slices[j*h+i];
+                T* dest = result.data();
+                if (s.last && !partial.empty()) { partial[j].resize(result.size()); dest=partial[j].data(); }
+                (worker ? extra[worker-1] : run).slice(s,edges,factor,bank,states[j],dest,r.n);
+            });
         }
+        for (const auto& row : partial)
+            for (Size i=0; i<result.size(); ++i) result[i] += row[i];
     } else {
         std::vector<T> state;
         for (Size i=0; i<graph.slices.size(); ++i) {
@@ -302,54 +339,128 @@ inline void add_shifted(U* dst, Size W, U top_mask, U value, int shift) {
     dst[W-1] &= top_mask;
 }
 
+// Compact scalar output uses three limbs per moment: exact unit count,
+// normalized scalar, and its guaranteed power of two. Verify descent only
+// after summing every start at its own terminal valuation.
+template<class State,class Provider>
+void run_projected_slots(Size n, int L, Size moments, const Graph& graph, const Edge* edges,
+                      Size fw, const U* factors, const int* lower, int lower_count,
+                      U* out, PrecisionPlan& plan,
+                      Provider&& get_slot, int threads=1, bool compact=false, Size slot_limit=0,
+                      double* elapsed=nullptr) {
+    const int P = plan.precision;
+    const Size W = (Size(L)+63)/64, h = graph.path_length;
+    const Size stride = compact ? 3 : fc_ring::detail::checked_product(n,W);
+    std::fill_n(out,fc_ring::detail::checked_product(moments,stride),U(0));
+    if (!h) return;
+    const U mask = ~U(0) >> (64-P), top_mask = ~U(0) >> ((64-unsigned(L)%64)%64);
+    const Size starts = graph.slices.size()/h;
+    std::vector<std::vector<State>> states(starts), terminal(starts);
+    std::vector<int> index(moments,-1), base_shift(moments,L);
+    std::vector<Size> active, order;
+    for (Size j=0; j<starts; ++j) {
+        const int unit = plan.unit_destination[j];
+        if (unit >= 0) {
+            if (compact) ++out[3*Size(unit)];
+            else add_shifted(out+Size(unit)*stride,W,top_mask,1,0);
+            continue;
+        }
+        order.push_back(j);
+        const Size q = (j+1)*h-1;
+        for (Size d=0; d<moments; ++d) {
+            const int v = plan.destination_shift[plan.offsets[q]+d];
+            if (v == L) continue;
+            base_shift[d] = std::min(base_shift[d],v);
+            if (index[d] < 0) { index[d]=int(active.size()); active.push_back(d); }
+        }
+    }
+    // Large starts first, using a representative interior slice.
+    const Size middle = h/2;
+    std::stable_sort(order.begin(),order.end(),[&](Size a,Size b){
+        return graph.slices[a*h+middle].count > graph.slices[b*h+middle].count;
+    });
+    SlotWorkers pool(threads,order.size());
+    constexpr bool bytes = std::is_same<State,std::uint8_t>::value;
+    using Runner = std::conditional_t<bytes,ByteStateContraction,WordContraction<U>>;
+    std::vector<Runner> runners;
+    runners.reserve(pool.size());
+    for (Size k=0; k<pool.size(); ++k) runners.emplace_back(n,lower,lower_count,mask);
+    const Size stop = slot_limit ? std::min(slot_limit,h) : h;
+    std::chrono::steady_clock::time_point begin;
+    for (Size i=0; i<stop; ++i) {
+        if (elapsed && i==std::min<Size>(5,stop-1)) begin=std::chrono::steady_clock::now();
+        const auto* powers=get_slot(i,pool,P);
+        WordPowers<U> local(powers,n,n,graph.slices[i].num,mask,pool.size()>1);
+        std::optional<WordPowers<U>> binary_local;
+        if constexpr (bytes) {
+            if (mask!=1) {
+                binary_local.emplace(powers,n,n,graph.slices[i].num,1,pool.size()>1);
+                binary_local->prepare();
+            }
+        }
+        local.prepare();
+        pool.run(order.size(),[&](Size worker, Size task) {
+            const Size start = order[task], q = start*h+i;
+            const Slice& s = graph.slices[q];
+            auto factor = [&](const Edge& e) -> NormalizedFactor {
+                const int bits = plan.required[plan.offsets[q]+e.dst];
+                if (!bits) return {};
+                const int shift = plan.edge_shift(q,s,e);
+                if (shift >= bits) return {};
+                const U* f = factors+Size(e.factor)*fw;
+                const int v = PrecisionPlan::factor_v2(f,fw,L);
+                return {(PrecisionPlan::odd_part_low(f,fw,v)<<shift)&mask, bits-shift};
+            };
+            if (s.last) terminal[start].resize(fc_ring::detail::checked_product(n,active.size()));
+            if constexpr (bytes) {
+                runners[worker].slice(s,edges,factor,local,binary_local ? *binary_local : local,
+                                      states[start],terminal[start].data(),index.data());
+            } else {
+                auto weight = [&](const Edge& e){ return factor(e).weight; };
+                runners[worker].slice(s,edges,weight,local,states[start],terminal[start].data(),n,index.data());
+            }
+        });
+    }
+    if (elapsed) *elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+    if (stop != h) return;
+    for (Size d : active) {
+        const int base = base_shift[d];
+        const U keep = ~U(0) >> (64-(L-base));
+        std::vector<U> sum(n);
+        for (Size start=0; start<starts; ++start) {
+            if (terminal[start].empty()) continue;
+            const int v = plan.destination_shift[plan.offsets[(start+1)*h-1]+d];
+            if (v == L) continue;
+            const State* row = terminal[start].data()+Size(index[d])*n;
+            for (Size k=0; k<n; ++k) sum[k] += U(row[k]) << (v-base);
+        }
+        if (compact) {
+            for (Size k=1; k<n; ++k)
+                if (sum[k]&keep) throw std::runtime_error("moment did not descend to scalar subring");
+            out[3*d+1] = sum[0]&keep;
+            out[3*d+2] = U(base);
+        } else {
+            for (Size k=0; k<n; ++k) add_shifted(out+d*stride+k*W,W,top_mask,sum[k]&keep,base);
+        }
+    }
+}
+
 template<class Provider>
 void run_narrow_slots(Size n, int L, Size moments, const Graph& graph, const Edge* edges,
                       Size fw, const U* factors, const int* lower, int lower_count,
-                      const int* local_v2, const int* recipe_ids, U* out, int available_bits, Provider&& get_slot) {
-    const PrecisionPlan plan(L,graph,edges,fw,factors,local_v2,recipe_ids);
-    const int P = plan.precision;
-    if (P > 64 || P > available_bits)
+                      const int* local_v2, const int* recipe_ids, U* out, int available_bits,
+                      Provider&& get_slot, int threads=1, bool compact=false, Size slot_limit=0,
+                      double* elapsed=nullptr) {
+    PrecisionPlan plan(L,graph,edges,fw,factors,local_v2,recipe_ids);
+    if (plan.precision>64 || plan.precision>available_bits)
         throw std::invalid_argument("insufficient normalized local precision");
-    const Size W = (Size(L)+63)/64, h = graph.path_length;
-    const Size rows = fc_ring::detail::checked_product(moments,n);
-    std::fill_n(out,fc_ring::detail::checked_product(rows,W),U(0));
-    if (!h) return;
-    const U mask = ~U(0) >> (64-P), top_mask = ~U(0) >> ((64-unsigned(L)%64)%64);
-    WordContraction<U> run(n,lower,lower_count,mask);
-    std::vector<std::vector<U>> states(graph.slices.size()/h);
-    std::vector<U> terminal(rows);
-    for (int d : plan.unit_destination)
-        if (d >= 0) add_shifted(out+Size(d)*n*W,W,top_mask,1,0);
-    for (Size i=0; i<h; ++i) {
-        WordPowers<U> local(get_slot(i),n,n,graph.slices[i].num,mask);
-        for (Size start=0; start<states.size(); ++start) {
-            if (plan.unit_destination[start] >= 0) continue;
-            const Size q = start*h+i;
-            const Slice& s = graph.slices[q];
-            auto factor = [&](const Edge& e) -> U {
-                const int shift = plan.edge_shift(q,s,e);
-                if (shift >= P) return 0;
-                const U* f = factors+Size(e.factor)*fw;
-                const int v = PrecisionPlan::factor_v2(f,fw,L);
-                const Size k = Size(v)/64;
-                const unsigned b = unsigned(v)%64;
-                U odd = f[k]>>b;
-                if (b && k+1 < fw) odd |= f[k+1]<<(64-b);
-                return (odd<<shift)&mask;
-            };
-            run.slice(s,edges,factor,local,states[start],terminal.data(),n);
-            if (s.last) {
-                for (Size d=0; d<moments; ++d) {
-                    const int v = plan.destination_shift[plan.offsets[q]+d];
-                    if (v == L) continue;
-                    for (Size k=0; k<n; ++k) {
-                        U& x = terminal[d*n+k];
-                        add_shifted(out+(d*n+k)*W,W,top_mask,x&mask,v);
-                        x = 0;
-                    }
-                }
-            }
-        }
+    plan.trace_required(graph,edges);
+    if (plan.precision<=8) {
+        run_projected_slots<std::uint8_t>(n,L,moments,graph,edges,fw,factors,lower,lower_count,
+            out,plan,get_slot,threads,compact,slot_limit,elapsed);
+    } else {
+        run_projected_slots<U>(n,L,moments,graph,edges,fw,factors,lower,lower_count,
+            out,plan,get_slot,threads,compact,slot_limit,elapsed);
     }
 }
 
@@ -548,22 +659,22 @@ class Runner {
             // the entire slice needs only one pending spectral sum buffer.
             std::vector<Size> ends(s.destinations), order(s.count);
             for (Size i = 0; i < s.count; ++i) {
-                const Edge& e = edges[s.edge_begin+i];
+                const Edge& e = s.edge(edges,i);
                 check_edge(s,e);
                 ++ends[e.dst];
             }
             for (Size i = 1; i < ends.size(); ++i) ends[i] += ends[i-1];
-            for (Size i = s.count; i--;) order[--ends[edges[s.edge_begin+i].dst]] = i;
+            for (Size i = s.count; i--;) order[--ends[s.edge(edges,i).dst]] = i;
             for (Size d = 0; d < s.destinations; ++d) {
                 U* row = dst+d*r.words;
                 const Size end = d+1 < s.destinations ? ends[d+1] : s.count;
                 for (Size j = ends[d]; j < end; ++j)
-                    edge(edges[s.edge_begin+order[j]],prev,local,row,end-ends[d] > 1);
+                    edge(s.edge(edges,order[j]),prev,local,row,end-ends[d] > 1);
                 if (!terms.empty()) finish_destination(row);
             }
         } else {
             for (Size j = 0; j < s.count; ++j) {
-                const Edge& e = edges[s.edge_begin+j];
+                const Edge& e = s.edge(edges,j);
                 check_edge(s,e);
                 edge(e,prev,local,dst+Size(e.dst)*r.words,false);
             }
@@ -585,18 +696,35 @@ public:
     }
 
     template<class Provider>
-    void run_slots(const Graph& graph, U* out, Provider&& get_slot) {
+    void run_slots(const Graph& graph, U* out, Provider&& get_slot, int threads=1) {
         std::fill_n(out,fc_ring::detail::checked_product(moment_count,stride),U(0));
         const Size h = graph.path_length;
         if (!h) return;
         std::vector<std::vector<U>> states(graph.slices.size()/h);
         std::vector<U> compact(stride == r.words ? 0 : moment_count*r.words);
         U* result = compact.empty() ? out : compact.data();
+        SlotWorkers pool(threads,states.size());
+        std::vector<std::unique_ptr<Runner>> extra;
+        for (Size k=1; k<pool.size(); ++k)
+            extra.emplace_back(new Runner(r,moment_count,stride,factor_W,factors,packed,edges,mode));
+        std::vector<std::vector<U>> partial(pool.size()>1 ? states.size() : 0);
         for (Size i=0; i<h; ++i) {
-            Bank local{get_slot(i),stride,std::vector<Entry>(graph.slices[i].num)};
-            for (Size j=0; j<states.size(); ++j)
-                slice(graph.slices[j*h+i],local,states[j],result);
+            const U* rows = get_slot(i);
+            std::vector<Bank> banks(pool.size());
+            for (auto& local : banks) local={rows,stride,std::vector<Entry>(graph.slices[i].num)};
+            pool.run(states.size(),[&](Size k, Size j) {
+                const auto& s=graph.slices[j*h+i];
+                U* dest = result;
+                if (s.last && !partial.empty()) {
+                    partial[j].resize(moment_count*r.words);
+                    dest=partial[j].data();
+                }
+                (k ? *extra[k-1] : *this).slice(s,banks[k],states[j],dest);
+            });
         }
+        for (const auto& row : partial)
+            for (Size d=0; d<moment_count; ++d)
+                r.add_inplace(result+d*r.words,row.data()+d*r.words);
         if (!compact.empty())
             for (Size j=0; j<moment_count; ++j) std::copy_n(result+j*r.words,r.words,out+j*stride);
     }
@@ -632,24 +760,24 @@ public:
 template<class Provider>
 void run_slots(const RingRL& r, Size stride, Size moments, const Graph& graph,
                const Edge* edges, Size fw, const U* factors, U* out,
-               const int* lower, int lower_count, Provider&& get_slot) {
+               const int* lower, int lower_count, Provider&& get_slot, int threads=1) {
     if (!graph.uniform) throw std::invalid_argument("slot order requires a uniform graph");
     if (r.W <= 2 && r.direct_product(r.n,r.n)) {
         if (r.W == 1)
-            direct_slots<U>(r,stride,moments,graph,lower,lower_count,edges,fw,factors,out,get_slot);
+            direct_slots<U>(r,stride,moments,graph,lower,lower_count,edges,fw,factors,out,get_slot,threads);
         else direct_slots<unsigned __int128>(r,stride,moments,graph,lower,lower_count,edges,fw,
-                                             factors,out,get_slot);
+                                             factors,out,get_slot,threads);
     } else {
         Runner run(r,moments,stride,fw,factors,nullptr,edges,0);
-        run.run_slots(graph,out,get_slot);
+        run.run_slots(graph,out,get_slot,threads);
     }
 }
 
 } // namespace fc_contract
 
-extern "C" [[gnu::used]] inline int carry_run_wide_mode(
+extern "C" [[gnu::used]] inline int carry_run_wide_view(
         int n, int J, int L, int lower_count, const int* lower, int layers,
-        const int* desc, const Edge* edges, int factor_W, const std::uint64_t* factors,
+        const int* desc, const Edge* edges, int edge_view, int factor_W, const std::uint64_t* factors,
         const std::uint64_t* local_powers, std::uint64_t* out_moments, int scalar, int mode) {
     using namespace fc_contract;
     try {
@@ -664,7 +792,7 @@ extern "C" [[gnu::used]] inline int carry_run_wide_mode(
         const int* low = scalar ? nullptr : lower;
         const int count = scalar ? 0 : lower_count;
         const RingRL r(degree,L,low,count,mode == 0 || mode == 3);
-        const Graph graph(layers,desc,moments,max_rows,edges && factors && local_powers);
+        const Graph graph(layers,desc,moments,max_rows,edges && factors && local_powers,edge_view);
         if (mode < 2 && W <= 2 && (degree <= 32 || r.direct_product(degree,degree))) {
             auto get_slot = [&](Size i) {
                 return local_powers ? local_powers+graph.slices[i].offset*stride : nullptr;
@@ -679,6 +807,14 @@ extern "C" [[gnu::used]] inline int carry_run_wide_mode(
         }
         return 0;
     } catch (...) { return -1; }
+}
+
+extern "C" [[gnu::used]] inline int carry_run_wide_mode(
+        int n, int J, int L, int lower_count, const int* lower, int layers,
+        const int* desc, const Edge* edges, int factor_W, const std::uint64_t* factors,
+        const std::uint64_t* local_powers, std::uint64_t* out_moments, int scalar, int mode) {
+    return carry_run_wide_view(n,J,L,lower_count,lower,layers,desc,edges,0,factor_W,factors,
+                               local_powers,out_moments,scalar,mode);
 }
 
 extern "C" [[gnu::used]] inline int carry_run_wide(
