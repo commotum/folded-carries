@@ -12,7 +12,7 @@ from secrets import randbits
 
 from .elliptic import elliptic_trace
 from .field_fourier import FieldFourier
-from .finite_field import BinaryField, inverse, matvec, transpose
+from .finite_field import BinaryField, ExtensionField, inverse, matvec, transpose
 
 
 def parity(x):
@@ -328,8 +328,44 @@ class RingQuadratic:
 def trace_coordinates(field):
     """Columns y_phys -> beta with dot(y_phys,x)=Tr(beta*x)."""
     n = field.degree
-    return inverse([sum(field.trace(field.mul(1 << i,1 << j)) << i for i in range(n))
-                    for j in range(n)])
+    if isinstance(field, BinaryField):
+        # Euler's dual basis is given by the coefficients of
+        # F(T) / ((T - alpha) F'(alpha)). Apply synthetic division to the
+        # scaled coefficients directly, so each step only multiplies by alpha.
+        modulus = field.modulus
+        derivative = sum(1 << (k - 1) for k in bits(modulus) if k & 1)
+        scale = field.inv(derivative)
+        dual = [0] * n
+        dual[-1] = value = scale
+        high = 1 << n
+        for j in range(n - 1, 0, -1):
+            value <<= 1
+            if value & high:
+                value ^= modulus
+            if (modulus >> j) & 1:
+                value ^= scale
+            dual[j - 1] = value
+        return dual
+
+    # In a tower power basis, Gram block (r,c) depends only on r+c.
+    # Pack each distinct block once, evaluating trace as a binary functional.
+    # An arbitrary packed basis is covered by the single-block case.
+    width = field.base.degree if isinstance(field, ExtensionField) else n
+    blocks = n // width
+    trace_mask = sum(field.trace(1 << i) << i for i in range(n))
+    columns = [0] * width
+    for s in range(2 * blocks - 1):
+        left = min(s, blocks - 1) * width
+        right = s * width - left
+        for j in range(width):
+            for i in range(j + 1):
+                product = field.mul(1 << (left + i), 1 << (right + j))
+                if parity(trace_mask & product):
+                    columns[j] |= 1 << (s * width + i)
+                    columns[i] |= 1 << (s * width + j)
+    mask = (1 << n) - 1
+    return inverse([(column >> shift) & mask for shift in range(0, n, width)
+                    for column in columns])
 
 
 def quadratic_sum(linear, neighbors):

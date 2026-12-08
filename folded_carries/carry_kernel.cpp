@@ -11,9 +11,8 @@
 
 using wide = unsigned __int128;
 
-struct Edge {
-    uint32_t src, dst, power, factor;
-};
+#include "carry_contract_wide.hpp"
+#include "teichmuller_wide.hpp"
 
 template <class W>
 void contract(int n, int J, int lower_count, const int* lower, int layers,
@@ -690,4 +689,96 @@ extern "C" int64_t direct_power_walsh(uint32_t n, uint64_t modulus, uint64_t gen
         }
     }
     return acc;
+}
+
+#include "gf2_invert.hpp"
+#define FOLDED_CARRIES_HAS_NATIVE_EDGE
+#include "welch_automaton.hpp"
+
+// Return the precision needed for the conjugate orbits, including the bits
+// consumed by exact division of the selected local powers. An unchanged L
+// is also the ordinary fused path for a graph without useful divisibility.
+extern "C" int carry_slot_precision(
+        int n, int J, int L, int layers, const int* desc, const Edge* edges,
+        int factor_W, const std::uint64_t* factors, int h, const int* index_offsets,
+        const int* recipe_indices, const int* local_v2) noexcept {
+    using namespace fc_contract;
+    try {
+        if (n <= 0 || J < 0 || L <= 0 || layers < 0 || (layers && !desc) || factor_W < 1 ||
+            h < 0 || !index_offsets || index_offsets[0]) return -1;
+        const Size moments = Size(J)+1;
+        const Graph graph(layers,desc,moments,std::vector<U>().max_size()/Size(n),edges && factors);
+        if (!layers) return L;
+        if (!graph.uniform || graph.path_length != Size(h)) return 0;
+        for (int i = 0; i < h; ++i) {
+            if (index_offsets[i+1] < index_offsets[i] ||
+                graph.slices[i].offset != Size(index_offsets[i]) ||
+                graph.slices[i].num != Size(index_offsets[i+1]-index_offsets[i])) return -1;
+        }
+        if (!index_offsets[h]) return L;
+        if (!local_v2 || !recipe_indices) return -1;
+        const int* end = local_v2+index_offsets[h];
+        const auto range = std::minmax_element(local_v2,end);
+        if (*range.first < 0 || *range.second >= L) return L;
+        const int p = narrow_bits(graph,edges,Size(factor_W),factors,L,local_v2,recipe_indices);
+        if (p < 1 || p > 64 || *range.second >= L-p) return L;
+        return p+*range.second;
+    } catch (...) { return -1; }
+}
+
+// Each pointer addresses an n-row orbit, a single repeated row when marked,
+// or an identically zero orbit (nullptr). All buffers are borrowed for this
+// call. The callback returns only the current slot's selected DAG outputs.
+extern "C" int carry_eval_and_run_wide(
+        int n, int J, int L, int lower_count, const int* lower, int layers,
+        const int* desc, const Edge* edges, int factor_W, const std::uint64_t* factors,
+        int h, int num_stencils, const std::uint64_t* const* conj_ptrs,
+        const int* repeated_rows, const std::uint64_t* multipliers, int multiplier_words,
+        const int* vec_counts, const int* term_offsets, const int* term_stencil,
+        const int* term_conj, const int* recipe_offsets, const int* needed_ids,
+        const int* recipe_sizes, const int* parent_offsets, const int* parent_prev,
+        const int* parent_vec, const int* index_offsets, const int* indices_flat,
+        int eval_L, const int* local_v2, std::uint64_t* out, int scalar) noexcept {
+    using namespace fc_contract;
+    try {
+        if (n <= 0 || J < 0 || L <= 0 || eval_L <= 0 || eval_L > L || lower_count < 0 ||
+            (lower_count && !lower) || layers < 0 || (layers && !desc) || factor_W < 1 ||
+            h < 0 || num_stencils < 0 || !out || !index_offsets || index_offsets[0]) return -1;
+        const Size moments = Size(J)+1, W = (Size(L)+63)/64;
+        const Size stride = fc_ring::detail::checked_product(Size(n),W);
+        const Size max_rows = std::vector<U>().max_size()/stride;
+        if (moments > max_rows) return -1;
+        const Graph graph(layers,desc,moments,max_rows,edges && factors);
+        if (!layers) {
+            std::fill_n(out,moments*stride,U(0));
+            return 0;
+        }
+        if (!graph.uniform || graph.path_length != Size(h)) return -1;
+        for (int i = 0; i < h; ++i) {
+            if (index_offsets[i+1] < index_offsets[i] ||
+                graph.slices[i].offset != Size(index_offsets[i]) ||
+                graph.slices[i].num != Size(index_offsets[i+1]-index_offsets[i])) return -1;
+        }
+        const RingRL eval_ring(n,eval_L,lower,lower_count,eval_L == L);
+        fc_powers::SlotEvaluator eval(eval_ring,num_stencils,conj_ptrs,repeated_rows,
+            multipliers,multiplier_words,{vec_counts,term_offsets,term_stencil,term_conj,
+            recipe_offsets,needed_ids,recipe_sizes,parent_offsets,parent_prev,parent_vec,
+            index_offsets,indices_flat});
+        if (eval_L < L) {
+            if (!local_v2 || !indices_flat || !index_offsets[h]) return -1;
+            const auto bounds = std::minmax_element(local_v2,local_v2+index_offsets[h]);
+            if (*bounds.first < 0 || *bounds.second >= eval_L) return -1;
+            run_narrow_slots(Size(n),L,moments,graph,edges,Size(factor_W),factors,lower,
+                lower_count,local_v2,indices_flat,out,eval_L-*bounds.second,[&](Size i){return eval.slot(i,nullptr,local_v2);});
+        } else {
+            auto get_slot = [&](Size i){ return eval.slot(i); };
+            if (scalar) {
+                const RingRL scalar_ring(1,L,nullptr,0,true);
+                run_slots(scalar_ring,stride,moments,graph,edges,Size(factor_W),factors,out,nullptr,0,get_slot);
+            } else {
+                run_slots(eval_ring,stride,moments,graph,edges,Size(factor_W),factors,out,lower,lower_count,get_slot);
+            }
+        }
+        return 0;
+    } catch (...) { return -1; }
 }

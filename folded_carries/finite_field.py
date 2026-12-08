@@ -8,6 +8,8 @@ All public bit masks are little-endian.
 from functools import cached_property, lru_cache
 from itertools import combinations, permutations, product
 
+from .native_kernel import invert_matrix as _native_invert_matrix
+
 
 # ---------------------------------------------------------------------------
 # GF(2) bit-vector & linear-algebra primitives
@@ -76,15 +78,37 @@ def transpose(columns, width):
 
 def inverse(columns):
     """Invert a nonsingular square binary matrix given as column masks."""
+    columns = tuple(columns)
     n = len(columns)
-    pivots = echelon((v << n) | (1 << i) for i, v in enumerate(columns))
-    if len(pivots) != n or min(pivots) < n:
-        raise ValueError("singular coordinate change")
+    if not n:
+        return []
+    if min(columns) < 0 or max(columns).bit_length() > n:
+        raise ValueError("expected square binary column masks")
+    native = _native_invert_matrix(columns)
+    if native is not None:
+        return native
+
+    # Index augmented pivot rows by bit length. A pivot above the low n
+    # witness bits represents a nonzero column in the original matrix.
+    pivots = [0] * (2 * n + 1)
+    for i, column in enumerate(columns):
+        row = (column << n) | (1 << i)
+        while (width := row.bit_length()) > n:
+            pivot = pivots[width]
+            if not pivot:
+                pivots[width] = row
+                break
+            row ^= pivot
+        else:
+            raise ValueError("singular coordinate change")
+
     result = []
-    for j in range(n):
-        row = 1 << (n + j)
-        while row >> n:
-            row ^= pivots[row.bit_length() - 1]
+    for width in range(n + 1, 2 * n + 1):
+        leading = 1 << (width - 1)
+        row = pivots[width] ^ leading
+        while (k := row.bit_length()) > n:
+            row ^= pivots[k]
+        pivots[width] = leading | row
         result.append(row)
     return result
 
@@ -356,6 +380,37 @@ def _expand_byte(i):
 _SQUARE = [_expand_byte(i) for i in range(256)]
 
 
+def _binary_square(a, modulus):
+    result, shift = 0, 0
+    while a:
+        result |= _SQUARE[a & 255] << shift
+        a >>= 8
+        shift += 16
+    return _binary_rem(result, modulus)
+
+
+# First candidates accepted by the deterministic search for the large scaling
+# fields. verify_gram_inv.py regenerates these with the table disabled.
+_PRECOMPUTED_MODULI = {
+    251: (1 << 251) | (1 << 45) | 0b111,
+    501: (1 << 501) | (1 << 332) | 0b111,
+    1001: (1 << 1001) | (1 << 17) | 1,
+    2001: (1 << 2001) | (1 << 169) | 1,
+}
+
+
+@lru_cache(maxsize=64)
+def _validate_binary_modulus(modulus):
+    """Cache successful Frobenius tests, including those made during search."""
+    n = modulus.bit_length() - 1
+    root = _binary_rem(2, modulus)
+    xpower = root
+    for _ in range(n // 2):
+        xpower = _binary_square(xpower, modulus)
+        if _binary_gcd(xpower ^ root, modulus) != 1:
+            raise ValueError("reducible binary modulus")
+
+
 class BinaryField(_Field):
     """GF(2)[X]/modulus, verified by the Frobenius irreducibility criterion."""
 
@@ -365,11 +420,8 @@ class BinaryField(_Field):
         self.modulus = modulus
         self.degree = modulus.bit_length() - 1
         self.root = _binary_rem(2, modulus)
-        xpower = self.root
-        for _ in range(self.degree // 2):
-            xpower = self.square(xpower)
-            if _binary_gcd(xpower ^ self.root, modulus) != 1:
-                raise ValueError("reducible binary modulus")
+        if _PRECOMPUTED_MODULI.get(self.degree) != modulus:
+            _validate_binary_modulus(modulus)
 
     def mul(self, a, b):
         self._check(a)
@@ -387,12 +439,23 @@ class BinaryField(_Field):
 
     def square(self, a):
         self._check(a)
-        result, shift = 0, 0
-        while a:
-            result |= _SQUARE[a & 255] << shift
-            a >>= 8
-            shift += 16
-        return _binary_rem(result, self.modulus)
+        return _binary_square(a, self.modulus)
+
+    @cached_property
+    def _trace_mask(self):
+        # Newton sums s_k = Tr(alpha**k). In characteristic two the Newton
+        # identity uses s_1,...,s_(k-1) and (k mod 2) * f_(n-k).
+        mask = 0
+        for k in range(1, self.degree):
+            coeffs = self.modulus >> (self.degree - k)
+            bit = ((coeffs & mask).bit_count() ^ (k & coeffs)) & 1
+            mask |= bit << k
+        return mask | (self.degree & 1)
+
+    def trace(self, a):
+        """Evaluate the absolute trace as a binary linear functional."""
+        self._check(a)
+        return (a & self._trace_mask).bit_count() & 1
 
     def inv(self, a):
         self._check(a)
@@ -415,6 +478,8 @@ def irreducible_modulus(n):
         raise ValueError("degree must be a positive integer")
     if n == 1:
         return 3
+    if n in _PRECOMPUTED_MODULI:
+        return _PRECOMPUTED_MODULI[n]
     high = (1 << n) | 1
     # Prefer sparse trinomials, then pentanomials, then general odd polynomials.
     for mid in range(1, n):

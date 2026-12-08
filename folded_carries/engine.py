@@ -8,15 +8,26 @@ All public bit masks are little-endian. Supports:
   - FastLaurent: Laurent-coupled trilinear field centers.
 """
 
+from array import array
 from collections import defaultdict
 from fractions import Fraction
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import combinations, product
 from math import comb, factorial, gcd, isqrt, prod
 from secrets import randbits
 
 from . import samplers as old
-from .native_kernel import NativeGraph, library, plan_small_dimensions
+from .native_kernel import (
+    MASK64,
+    NativeGraph,
+    NativeTeichContext,
+    library,
+    pack_elements,
+    plan_small_dimensions,
+    plan_welch_native,
+    scalar_moments,
+)
+from .welch_automaton import BULK, SEAM, needed_recipes, plan_welch_python, welch_recipes
 
 Field, Cyclo, ONE, ZERO = old.BinaryField, old.Cyclo, old.ONE, old.ZERO
 bits, parity, matvec = old.bits, old.parity, old.matvec
@@ -105,12 +116,70 @@ class QuadraticPower:
 
 
 class FastRing(old.LiftRing):
-    """Kronecker-packed polynomial lift ring Z/(2^L)[X]/(F(X))."""
+    """Kronecker-packed polynomial lift ring Z/(2^L)[X]/(F(X)) with native Teichmuller lifting."""
 
-    def __init__(self, f, precision):
+    def __init__(self, f, precision, *, native=True):
         super().__init__(f, precision)
-        self.lanes = self.pack([self.mask] * self.n)
-        self.shifts = [i * self.stride for i in range(2 * self.n - 1)]
+        self._use_native = native and precision > 0
+
+    @cached_property
+    def lanes(self):
+        return self.pack([self.mask] * self.n)
+
+    @cached_property
+    def shifts(self):
+        return [i * self.stride for i in range(2 * self.n - 1)]
+
+    @cached_property
+    def _teich_context(self):
+        if self._use_native and library() is not None:
+            return NativeTeichContext(self.n, self.p, self.lower)
+        return None
+
+    def teich(self, a):
+        if not isinstance(a, int) or not 0 <= a < (1 << self.n):
+            return super().teich(a)
+        if a <= 1:
+            return int(a) & self.mask
+        if self._teich_context is None:
+            return super().teich(a)
+        return self._teich_context.lift_packed(a, self.stride)
+
+    def _python_conjugates(self, c):
+        value = super().teich(c)
+        yield value
+        for _ in range(1, self.n):
+            value = self.mul(value, value)
+            yield value
+
+    def conjugates(self, c):
+        """Return all Frobenius conjugates as Kronecker-packed ring elements."""
+        old.check_word(c, self.n)
+        if c <= 1:
+            return [int(c) & self.mask] * self.n
+        if self._teich_context is None:
+            return list(self._python_conjugates(c))
+        return self._teich_context.conjugates_packed(c, self.stride)
+
+    def conjugates_limbs(self, c):
+        """Return a fresh array('Q') of n consecutive coefficient-major lifts."""
+        old.check_word(c, self.n)
+        words = (self.p + 63) // 64
+        if words == 0:
+            return array("Q")
+        if c <= 1:
+            row = array("Q", [0]) * (self.n * words)
+            row[0] = c
+            return row * self.n
+        if self._teich_context is not None:
+            return self._teich_context.conjugates_limbs(c)
+        out = array("Q")
+        for value in self._python_conjugates(c):
+            for coeff in self.unpack(value):
+                for _ in range(words):
+                    out.append(coeff & MASK64)
+                    coeff >>= 64
+        return out
 
     def add(self, a, b):
         return (a + b) & self.lanes
@@ -181,11 +250,62 @@ def folded_digits(stencils, h, delta):
 
 
 class DigitGraph:
-    """Forward reachability followed by reverse liveness on the folded carry graph."""
+    """Layered carry graph for a folded digit alphabet (direct O(n) automaton for Welch)."""
 
-    def __init__(self, rows, J, delta, *, native=True):
+    def __init__(self, rows, J, delta, *, native=True, order=2, ring_bits=None):
         if type(J) is not int or J < 0:
             raise ValueError("moment degree limit J must be a nonnegative integer")
+        h = len(rows)
+        # folded_digits emits the two Welch stencils in this exact digit order.
+        if (
+            h >= 2
+            and delta == 1
+            and order == 2
+            and J in (h + 1, h + 2)
+            and all(
+                tuple(v for v, _, _ in row) == (BULK if i else SEAM)
+                for i, row in enumerate(rows)
+            )
+        ):
+            self._init_welch(h, J - h - 1, native)
+            return
+        self._init_generic(rows, J, delta, native=native)
+
+    def _init_welch(self, h, slack, native):
+        self._welch = True
+        seam, bulk = welch_recipes(h, slack)
+        self.recipes = [seam] + [bulk] * (h - 1)
+        self.vectors = [SEAM] + [BULK] * (h - 1)
+        if native and library() is not None:
+            self.graphs = []
+            self.native = plan_welch_native(h, slack)
+            indices = self.native.indices
+            starts = self.native.num_starts
+            self.live = self.native.live_states
+            self.edges = len(self.native.edges) // 4
+        else:
+            self.native = None
+            self.graphs, indices, self.live = plan_welch_python(h, slack)
+            starts = len(self.graphs)
+            self.edges = sum(len(edges) for path in self.graphs for _, edges in path)
+        self.reached, self.candidates = self.live, self.edges
+        self.stats = dict(
+            starts=starts,
+            live_states=self.live,
+            live_edges=self.edges,
+            forward_states=self.reached,
+            forward_edges=self.candidates,
+        )
+        self.needed = []
+        closures = {}
+        for recipes, ids in zip(self.recipes, indices):
+            key = id(recipes), tuple(ids)
+            if key not in closures:
+                closures[key] = needed_recipes(recipes, ids)
+            self.needed.append(closures[key].copy())
+
+    def _init_generic(self, rows, J, delta, *, native):
+        self._welch = False
         h, b = len(rows), len(rows[0][0][0])
         B = 1 << h
         period = (1 << (h * b + delta)) - 1
@@ -344,7 +464,7 @@ class DigitGraph:
                 if j in ids:
                     ids.update(parent for parent, _ in recipes[j])
             self.needed.append(sorted(ids - {0}))
-        if not use_native_plan and native and library() is not None and J < 128:
+        if not use_native_plan and native and library() is not None:
             self.native = NativeGraph(self)
 
     def powers(self, ring, i, coeff):
@@ -363,12 +483,7 @@ class DigitGraph:
 
     def run(self, ring, powers, J):
         if self.native is not None:
-            if ring.p <= 128:
-                return self.native.run(ring, powers, J)
-            if not self.graphs:
-                raise ValueError(
-                    "native-planned DigitGraph supports ring.p <= 128; construct with native=False for wider rings"
-                )
+            return self.native.run(ring, powers, J)
         moments = [0] * (J + 1)
         scalar = all(max(row) <= ring.mask for row in powers)
         for graph in self.graphs:
@@ -515,27 +630,73 @@ class FoldedCarryEngine:
             raise ValueError("inconsistent folded stencil, field degree or character order")
         self.h, self.delta, self.stencils, self.order = h, delta, tuple(stencils), order
         self.p = (bound if bound is not None else (1 << field.degree) - 1).bit_length() + 1
-        self.table = interpolation(self.p, order)
+        self.table = None if limit is not None else interpolation(self.p, order)
         self.J = len(self.table) - 1 if limit is None else limit
         guard_bits = (self.p + self.J - self.J.bit_count()) if ring_bits is None else ring_bits
-        self.ring = FastRing(field, guard_bits)
+        self.ring = FastRing(field, guard_bits, native=native)
         self.rows = folded_digits(stencils, h, delta)
         self.short = b >= 3 and h <= 3 and len(stencils) == 2 and order == 2
         self.graph = (
             ShortBlockGraph(self.rows, self.J, delta)
             if self.short
-            else DigitGraph(self.rows, self.J, delta, native=native and self.ring.p <= 128)
+            else DigitGraph(self.rows, self.J, delta, native=native, order=order, ring_bits=self.ring.p)
         )
         self.stats = self.graph.stats
         self.last_powers = [None] * h
         self.conjugates = lru_cache(maxsize=2 * field.degree + 4)(self._conjugates)
+        self.native_powers = None
+        self._borrowed_orbit = None
+        if not self.short and self.graph.native is not None and library() is not None:
+            from .native_powers import NativePowerPlan
+
+            self.native_powers = NativePowerPlan(self.graph, self.rows, len(stencils))
+            orbit_bits = self.native_powers.orbit_precision(self.ring, self.J)
+            self._orbit_ring = (self.ring if orbit_bits == self.ring.p else
+                                FastRing(field, orbit_bits, native=native))
+            self._conjugate_limbs = self._limb_cache(self.ring)
+            self._query_orbit = (self._conjugate_limbs if self._orbit_ring is self.ring else
+                                 self._limb_cache(self._orbit_ring))
+
+    def _limb_cache(self, ring):
+        words = ring.n * ring.n * ((ring.p+63)//64)
+        # Retain the active stencils and bound extra cached orbits to 256 MiB.
+        capacity = max(len(self.stencils),
+                       min(2*ring.n+4, 33_554_432 // max(1, words)))
+        return lru_cache(maxsize=capacity)(ring.conjugates_limbs)
+
+    def _orbit(self, c):
+        old.check_word(c, self.field.degree)
+        if self._borrowed_orbit is not None and self._borrowed_orbit[0] == c:
+            return self._borrowed_orbit[1]
+        if c == 0:
+            return None
+        if c == 1:
+            ring = self._orbit_ring
+            row = array("Q", [0]) * (ring.n * ((ring.p+63)//64))
+            row[0] = 1
+            return row
+        return self._query_orbit(c)
 
     def _conjugates(self, c):
-        old.check_word(c, self.field.degree)
-        vals = [self.ring.teich(c)]
-        for _ in range(1, self.field.degree):
-            vals.append(self.ring.mul(vals[-1], vals[-1]))
-        return vals
+        return self.ring.conjugates(c)
+
+    def warm_conjugates(self, c, *, source=None):
+        """Pre-populate the query orbit, borrowing a compatible higher-precision lift."""
+        if self.native_powers is not None:
+            if self.native_powers.uniform:
+                if (source is not None and source.native_powers is not None
+                        and source.native_powers.uniform and self.field.modulus == source.field.modulus
+                        and self._orbit_ring.p <= source._orbit_ring.p
+                        and (self._orbit_ring.p-1)//64 == (source._orbit_ring.p-1)//64):
+                    # Slot assembly reduces every coefficient to its destination
+                    # precision. Equal limb strides allow direct use of the lift.
+                    self._borrowed_orbit = (c, source._orbit(c))
+                else:
+                    self._orbit(c)
+            else:
+                self._conjugate_limbs(c)
+        else:
+            self.conjugates(c)
 
     def moments(self, coefficients, multipliers=None):
         if len(coefficients) != len(self.stencils):
@@ -543,6 +704,19 @@ class FoldedCarryEngine:
         mult = tuple(multipliers if multipliers is not None else [1] * len(coefficients))
         if len(mult) != len(coefficients):
             raise ValueError("one multiplier per stencil required")
+        if self.native_powers is not None:
+            if self.native_powers.uniform:
+                orbits = [self._orbit(c) for c in coefficients]
+                raw = self.native_powers.evaluate_and_run(
+                    self.ring, self._orbit_ring, orbits, mult, self.J, all(c <= 1 for c in coefficients))
+                return self._descend(scalar_moments(self.ring, raw))
+            if len(coefficients) == 1:
+                tables = self._conjugate_limbs(coefficients[0])
+            else:
+                tables = array("Q")
+                for c in coefficients:
+                    tables.extend(self._conjugate_limbs(c))
+            return self.moments_from_limbs(tables, mult, scalar=all(c <= 1 for c in coefficients))
         conj = [self.conjugates(c) for c in coefficients]
         ring = self.ring
         if self.short:
@@ -562,13 +736,27 @@ class FoldedCarryEngine:
             tables.append(cache[1])
         return self._descend(graph.run(ring, tables, self.J))
 
+    def moments_from_limbs(self, conjugates_buf, multipliers=None, scalar=False):
+        """Evaluate native slot powers and contract a flat RingRL conjugate table.
+
+        Layout is [stencil][conjugate][coefficient][little-endian limb]. Set
+        scalar only when every conjugate belongs to the scalar subring.
+        """
+        if self.native_powers is None:
+            raise ValueError("native DigitGraph required for limb-buffer evaluation")
+        if multipliers is None:
+            multipliers = (1,) * len(self.stencils)
+        local = self.native_powers.evaluate(self.ring, conjugates_buf, multipliers)
+        raw = self.graph.native.run_from_limbs(self.ring, local, self.J, scalar)
+        return self._descend(scalar_moments(self.ring, raw))
+
     def _descend(self, raw):
         if any(c > self.ring.mask for c in raw):
             raise ArithmeticError("moment did not descend to the scalar subring")
         return [v * ((1 << self.field.degree) - 1) & self.ring.mask for v in raw]
 
     def character(self, coefficients, multipliers=None):
-        if self.J != len(self.table) - 1:
+        if self.table is None or self.J != len(self.table) - 1:
             raise ValueError("moment-test truncation cannot certify a character")
         needed_bits = self.p + self.J - self.J.bit_count()
         if self.ring.p < needed_bits:
@@ -748,7 +936,10 @@ class FoldedPower:
             J = h + 2
             self._v1 = (h + 1) - (h + 1).bit_count()
             self._v2 = (h + 2) - (h + 2).bit_count()
-            self._u1_inv = pow(factorial(h + 1) >> self._v1, -1, 4)
+            # Every odd residue is its own inverse modulo four.
+            self._u1_inv = 1
+            for j in range(1, h + 2):
+                self._u1_inv = (self._u1_inv * (j // (j & -j))) & 3
             self._c_h2 = comb(h + 2, 2)
             ring_bits = 2 + self._v2
             self.engine = FoldedCarryEngine(
@@ -771,7 +962,7 @@ class FoldedPower:
             self.engine = FoldedCarryEngine(
                 f, h, delta, [s, (1,) + (0,) * (len(s) - 1)], 2, bound, native=native
             )
-        self.engine.conjugates(a)
+        self.engine.warm_conjugates(a)
 
     def _welch_from_moments(self, moments):
         h = self.h
@@ -831,7 +1022,7 @@ class FoldedPower:
                 ring_bits=1 + v1,
                 native=self._native,
             )
-            eng.conjugates(self.a)
+            eng.warm_conjugates(self.a, source=self.engine)
             self._support_engine = eng
         return self._support_engine
 
@@ -969,7 +1160,7 @@ class FastTeich(old.TeichFourier):
         self.engine = FoldedCarryEngine(
             self.field, self.n, 0, [(d,), (1,), (1,)], order, bound, native=native
         )
-        self.engine.conjugates(a)
+        self.engine.warm_conjugates(a)
 
     def amplitude(self, word):
         old.check_word(word, self.n)
@@ -989,7 +1180,7 @@ class FastLaurent(old.CurveCenter):
         self.engine = FoldedCarryEngine(
             self.field, self.n, 0, [(d,), (1,), (-1,)], bound=bound, native=native
         )
-        self.engine.conjugates(a)
+        self.engine.warm_conjugates(a)
 
     def coefficient(self, y, u, v, c):
         if not c and self.pure:

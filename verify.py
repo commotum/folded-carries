@@ -205,13 +205,14 @@ def verify_theorem_1(full=False):
 
     # 1b''. Public API boundary & guard checks (wide ring, J=0, guard precision, a=0)
     f4_chk = BinaryField(7)
-    dg_small = fc.DigitGraph(fc.folded_digits([(1,)], 2, 0), 1, 0, native=True)
+    rows_chk = fc.folded_digits([(1,)], 2, 0)
+    dg_small = fc.DigitGraph(rows_chk, 1, 0, native=True)
     if dg_small.native is not None:
-        try:
-            dg_small.run(fc.FastRing(f4_chk, 129), [[1, 1], [1, 1]], 1)
-            raise AssertionError("expected ValueError for ring.p > 128 on native-planned DigitGraph")
-        except ValueError:
-            checks += 1
+        wide_ring = fc.FastRing(f4_chk, 129)
+        powers_chk = [[1, 1], [1, 1]]
+        expected_chk = fc.DigitGraph(rows_chk, 1, 0, native=False).run(wide_ring, powers_chk, 1)
+        assert dg_small.run(wide_ring, powers_chk, 1) == expected_chk
+        checks += 1
     dg_j0 = fc.DigitGraph(fc.folded_digits([(1 << 31,)], 2, 0), 0, 0, native=True)
     assert dg_j0.run(fc.FastRing(f4_chk, 8), [[1], [1]], 0) == [1]
     checks += 1
