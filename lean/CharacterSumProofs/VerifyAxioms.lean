@@ -48,7 +48,20 @@ run_cmd do
     `CharacterSumProofs.Separation.GaussianRank,
     `CharacterSumProofs.Separation.ParityControls,
     `CharacterSumProofs.Separation.FoldedAndPerturb,
-    `CharacterSumProofs.Separation.RigidityAndUnification
+    `CharacterSumProofs.Separation.RigidityAndUnification,
+    `CharacterSumProofs.MultiStrandCarry,
+    `CharacterSumProofs.FoldedLabels,
+    `CharacterSumProofs.DividedPowers,
+    `CharacterSumProofs.SignRecovery,
+    `CharacterSumProofs.AdicSignRecovery,
+    `CharacterSumProofs.PermutationCoprimality,
+    `CharacterSumProofs.WelchPotential,
+    `CharacterSumProofs.FrobeniusDoubling,
+    `CharacterSumProofs.TeichmullerLift,
+    `CharacterSumProofs.GaussianSubgroup,
+    `CharacterSumProofs.GaussianPeriods,
+    `CharacterSumProofs.CenteredNTT,
+    `CharacterSumProofs.Gen4Primes
   ]
   for mod in expected do
     unless counts.contains mod do throwError "Missing library module {mod}"
