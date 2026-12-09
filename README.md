@@ -74,6 +74,10 @@ The verifier checks:
   ($>1{,}600$ physical `CCZ` gates in $<0.5\;\mathrm{s}$), and negative
   controls.
 
+## V11 Welch benchmarks
+
+The Gen‑4 scaling series uses the CPU cores of a single AMD EPYC 7763 node. The direct comparison enumerates every field element on one EPYC 7F72 core through 49 qubits. The 51-qubit direct sum is pending in V11. The record includes the million-qubit repeat, the ten-million-qubit draw and its proposal count, node and job identifiers, and the single-core controls. [V11 measurements](benchmarks/welch_v11.json)
+
 ## Extended Welch polynomial-regime benchmark ($n = 5\text{--}61$)
 
 To reproduce the extended Welch scaling sweep ($n = 5, 7, \dots, 61$, verified
@@ -101,14 +105,7 @@ lake build CharacterSumProofs
 lake build CharacterSumProofs.VerifyAxioms
 ```
 
-A clean build completes in ~13 seconds (31 Lake jobs) and audits **1,743
-imported library declarations across all 26 declaration-bearing modules** with
-zero `sorry`, `admit`, `axiom`, `native_decide`, or `unsafe` usages, depending
-strictly on the standard Lean kernel axioms `[propext, Classical.choice,
-Quot.sound]`. See Sec. IV B and Table IV of the current focused manuscript
-(`v10`) for the scoped 11-module / 879-declaration (25 named theorems, 516
-reachable project declarations) manuscript subset inside the full 26-module
-repository library.
+The extended formalization covers 2,753 declarations across 39 modules. The Gen‑4 modules include the divided-power readout, the Frobenius block product, and certificates for the ten-million-qubit period and convolution parameters. Appendix D of the manuscript describes which hypotheses enter the machine-checked results.
 
 ## Build the paper
 
@@ -129,9 +126,9 @@ latexmk -pdf -interaction=nonstopmode -halt-on-error folded_carries.tex
 - `benchmarks/` — extended Welch scaling harness ($n \le 61$), archived JSON
   measurements, and `pgfplots` figure generator.
 - `lean/` — zero-dependency Lean 4.32 formalization (`CharacterSumProofs`,
-  `1,743` checked imported declarations across `26` modules).
+  `2,753` checked imported declarations across `39` modules).
 - `paper/` — REVTeX 4.2 manuscript (`folded_carries.tex`), BibTeX database
-  (`refs.bib`), vector figures (`figures/`), archived v1–v6 draft snapshots
+  (`refs.bib`), vector figures (`figures/`), archived v1–v11 draft snapshots
   (`drafts/`), PRX Quantum popular summary (`popular_summary.txt`), and
   compiled PDF (`folded_carries.pdf`).
 - `CITATION.cff` — software and article citation metadata.
