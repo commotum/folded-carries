@@ -1,4 +1,4 @@
-% Figure 1: Geometric interpretation of folded 2-adic cyclic carries (two-panel pure vector TikZ).
+% Figure 1: Geometric interpretation of folded 2-adic cyclic carries and bulk Frobenius doubling (pure vector TikZ).
 \begin{tikzpicture}[
   >=stealth, font=\footnotesize,
   bit/.style={circle,thick,minimum size=16pt,inner sep=0pt},
@@ -7,8 +7,10 @@
   tail/.style={bit,draw=apsteal,fill=apsteal!12},
   chord/.style={thick,dashed,draw=apscrimson!75},
   carryarrow/.style={thick,->},
-  heading/.style={font=\small\bfseries}
+  heading/.style={font=\small\bfseries},
+  blk/.style={rounded corners=4pt,thick,align=center,inner sep=4pt}
 ]
+  % Panel (a): Frobenius circle
   \begin{scope}[shift={(2.2,0)}]
     \node[heading] at (0,2.25) {(a) Frobenius circle};
     \draw[gray] (0,0) circle[radius=1.52cm];
@@ -28,6 +30,7 @@
   \draw[carryarrow,draw=black!65] (4.35,0) --
     node[above,font=\scriptsize]{fold} (5.65,0);
 
+  % Panel (b): Two folded strands
   \begin{scope}[shift={(6.25,0)}]
     \node[heading] at (3.85,2.25) {(b) Two folded strands};
     \node (in0) at (0,.60) {$a_0$};
@@ -61,5 +64,45 @@
 
     \node at (3.52,-1.83)
       {$c^{(0)}=(a_0,a_1)\qquad c^{(h)}=(a_1,2a_0)$};
+  \end{scope}
+
+  % Subtle horizontal divider
+  \draw[black!15] (0.55,-2.48) -- (13.45,-2.48);
+
+  % Panel (c): Constant-precision bulk Frobenius doubling
+  \begin{scope}[shift={(0,-4.45)}]
+    \node[heading] at (7.0,1.52) {(c) Constant-precision bulk Frobenius doubling};
+
+    \node[font=\footnotesize] (cstart) at (1.15,0) {$c^{(0)}=(a_0,a_1)$};
+
+    \node[blk,dashed,draw=apsteal!85,fill=apsteal!8,minimum width=1.95cm,minimum height=0.84cm]
+      (seam) at (3.65,0) {\textbf{Seam slot $0$}\\[-1pt]{\scriptsize tail bits; once}};
+
+    \node[blk,draw=apsnavy,fill=apsnavy!10,minimum width=2.25cm,minimum height=0.84cm]
+      (pm) at (6.50,0) {$\boldsymbol{P_m}$\\[-1pt]{\scriptsize slots $1,\ldots,m$}};
+
+    \node[blk,draw=apscrimson,fill=apscrimson!10,minimum width=2.55cm,minimum height=0.84cm]
+      (spm) at (9.65,0) {$\boldsymbol{\sigma^m(P_m)}$\\[-1pt]{\scriptsize slots $m{+}1,\ldots,2m$}};
+
+    \node[font=\footnotesize] (cend) at (12.60,0) {$c^{(h)}=(a_1,2a_0)$};
+
+    \draw[carryarrow,draw=black!70] (cstart) -- (seam);
+    \draw[carryarrow,draw=apsteal] (seam) -- (pm);
+    \draw[carryarrow,draw=apsnavy] (pm) -- (spm);
+    \draw[carryarrow,draw=apscrimson] (spm) -- (cend);
+
+    % Curved Frobenius shift arc over the two adjacent blocks
+    \draw[carryarrow,draw=apsteal!90!black,densely dashed]
+      (pm.north) to[out=22,in=158]
+      node[above,font=\scriptsize,inner sep=2pt,text=apsteal!85!black]
+        {entrywise Frobenius $\sigma^m$}
+      (spm.north);
+
+    % Crisp bracket underneath showing block merge P_{2m} = sigma^m(P_m) P_m
+    \draw[black!55,thick]
+      (5.38,-0.58) -- (5.38,-0.74) -- (10.92,-0.74) -- (10.92,-0.58);
+    \draw[black!55,thick] (8.15,-0.74) -- (8.15,-0.88);
+    \node[font=\footnotesize] at (8.15,-1.12)
+      {$P_{2m}=\sigma^m(P_m)\,P_m\quad\bigl(O(\log n)\text{ doublings over }R[\epsilon]/(\epsilon^2)\bigr)$};
   \end{scope}
 \end{tikzpicture}

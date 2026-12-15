@@ -76,7 +76,7 @@ The verifier checks:
 
 ## V11 Welch benchmarks
 
-The Gen‑4 scaling series uses the CPU cores of a single AMD EPYC 7763 node. The direct comparison enumerates every field element on one EPYC 7F72 core through 49 qubits. The 51-qubit direct sum is pending in V11. The record includes the million-qubit repeat, the ten-million-qubit draw and its proposal count, node and job identifiers, and the single-core controls. [V11 measurements](benchmarks/welch_v11.json)
+The Gen‑4 scaling series uses up to 64 CPU cores of a single AMD EPYC 9755 node (`cn-x-1`, job 22252434), independently cross-checked bit for bit across all 23 cells on AMD EPYC 7763 (`cn-gpu10`). The direct comparison enumerates every field element on one EPYC 7F72 core through 51 qubits. The record includes the full scaling sweep, the ten-million-qubit draw and its proposal count, node and job identifiers, binary SHA-256 hashes, and the single-core controls. [V11 measurements](benchmarks/welch_v11.json)
 
 ## Extended Welch polynomial-regime benchmark ($n = 5\text{--}61$)
 

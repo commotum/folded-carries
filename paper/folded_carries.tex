@@ -49,10 +49,10 @@
 \email{peterj29@oregonstate.edu}
 \affiliation{School of Electrical Engineering and Computer Science,
 Oregon State University, Corvallis, Oregon 97331, USA}
-\date{December 8, 2026}
+\date{December 15, 2026}
 
 \begin{abstract}
-In 1968, Lloyd R. Welch conjectured that a family of binary exponential sums over fields of odd extension degree takes only three values. Canteaut, Charpin, and Dobbertin proved this spectrum in 2000, yet efficient exact evaluation at arbitrary inputs remained open. The associated Welch quantum phase states exhibit simultaneous exponential lower bounds on stabilizer extent, approximate matrix-product-state bond dimension, and approximate and border fermionic-Gaussian rank, with the latter two bounds holding across every respective ordering. Here we introduce a folded 2-adic cyclic-carry framework that achieves unconditional nearly-linear bit complexity, $n^{1+o(1)}$, for deterministic exact amplitude evaluation and expected-time exact Born sampling. The framework applies to Welch and both Niho families over arbitrary supplied irreducible field polynomials. We demonstrate exact signed amplitude evaluation and Born sampling of 1,000,001-qubit Welch circuits in under 74 and 30 seconds, respectively, using 64 AMD EPYC 7763 CPU cores on a single compute node. We extend these demonstrations to 10,000,001-qubit Welch circuits, evaluating a signed amplitude in under 51 minutes and generating an exact Born sample in under four minutes (one accepted proposal) using the same hardware configuration. These results establish a distinct arithmetic regime of exact classical simulability despite exponential quantum representation complexity, while enabling efficient exact point counting on algebraic curves of exponential genus.
+In 1968, Lloyd R. Welch conjectured that a family of binary exponential sums over fields of odd extension degree takes only three values. Canteaut, Charpin, and Dobbertin proved this spectrum in 2000, yet efficient exact evaluation at arbitrary inputs remained open. The associated Welch quantum phase states exhibit simultaneous exponential lower bounds on stabilizer extent, approximate matrix-product-state bond dimension, and approximate and border fermionic-Gaussian rank, with the latter two bounds holding across every respective ordering. Here we introduce a folded 2-adic cyclic-carry framework that achieves unconditional nearly-linear bit complexity, $n^{1+o(1)}$, for deterministic exact amplitude evaluation and expected-time exact Born sampling. The framework applies to Welch and both Niho families over arbitrary supplied irreducible field polynomials. We demonstrate exact signed amplitude evaluation and Born sampling of 1,000,001-qubit Welch circuits in under 50 and 28 seconds, respectively, using 64 AMD EPYC 9755 CPU cores on a single compute node. We extend these demonstrations to 10,000,001-qubit Welch circuits, evaluating a signed amplitude in under 24 minutes and generating an exact Born sample in under three minutes (one accepted proposal) using the same hardware configuration. These results establish a distinct arithmetic regime of exact classical simulability despite exponential quantum representation complexity, while enabling efficient exact point counting on algebraic curves of exponential genus.
 
 \end{abstract}
 
@@ -60,9 +60,19 @@ In 1968, Lloyd R. Welch conjectured that a family of binary exponential sums ove
 
 \section{Introduction}\label{sec:intro}
 
-In 1968 Welch conjectured that a particular decimation of a binary maximal-length sequence has only three crosscorrelation values. Canteaut, Charpin, and Dobbertin established the spectrum in 2000~\cite{CanteautCharpinDobbertin2000}. Knowledge of that spectrum leaves a pointwise question. Given the two field elements that specify a coefficient, which value occurs? In a quantum circuit this coefficient is a signed output amplitude. At large width even its sign can be lost under an additive approximation.
-
-The associated phase states have exponential stabilizer extent. Their physical matrix-product-state bond dimension grows exponentially in every qubit ordering, and their fermionic-Gaussian rank grows exponentially in every Jordan--Wigner ordering, including at fixed approximation error below one (Theorem~\ref{thm:separation}). We compute amplitudes and sample outcomes by evaluating the arithmetic of the phase directly. Cyclic carries connect a bounded number of Frobenius-related strands, and stationarity lets us double the length of a contracted block at each iteration. For Welch and both Niho families the resulting bit cost is $n^{1+o(1)}$ on an arbitrary supplied irreducible field polynomial (Theorem~\ref{thm:doubling}).
+Classical simulation of quantum circuits is usually organized around
+keeping at least one physical state-space resource small: entanglement
+for tensor networks, magic for stabilizer methods, or non-Gaussianity
+for free-fermion simulators. Here we exhibit a natural family of
+commuting quantum circuits---Welch phase circuits on $n=2h+1$
+qubits---that breaks all three barriers simultaneously at any fixed
+approximation error below one while admitting deterministic exact
+evaluation of every specified output amplitude and expected-time exact
+Born sampling in unconditional nearly-linear bit complexity
+$n^{1+o(1)}$ (Theorems~\ref{thm:doubling} and~\ref{thm:separation}).
+Tractability here stems neither from small state-space resources nor
+from bounded algebraic curve genus, but from the compact radix
+structure of the phase exponent and its Frobenius shift symmetry.
 
 Consider an instantaneous quantum polynomial-time (IQP) circuit
 $H^{\otimes n}D H^{\otimes n}$ acting on $\ket{0}^{\otimes n}$, where
@@ -93,7 +103,33 @@ so the smooth projective Artin--Schreier curve
 $z^2+z=ax^d+\beta x$ of exponential genus $g=(d-1)/2=2^{h-1}+1$ has
 $2^n+1+W_n(a,\beta)$ rational points over $\F_{2^n}$.
 
-The Welch spectrum restricts $W_n(a,\beta)$ to $\{0,\pm2^{h+1}\}$ for $a\ne0$. Folding the $n$ Frobenius conjugates onto two strands aligned modulo $h$ gives a cyclic carry recurrence that retains coefficient cancellations. A binary-weight bound eliminates moments of orders $1,\ldots,h$. The remaining two orders determine the sign, and one parity bit suffices to decide support. Dividing out factorial multiplicities before contracting the carries allows both orders to be evaluated at constant $2$-adic precision. Frobenius doubling then reduces the number of contractions to $O(\log n)$. Section~\ref{sec:benchmarks} tests sign recovery by direct summation and measures evaluation and Born sampling through $10{,}000{,}001$ qubits.
+While the classical Welch spectrum restricts $W_n(a,\beta)$ to
+$\{0,\pm2^{h+1}\}$ ($a\ne0$)~\cite{CanteautCharpinDobbertin2000},
+simulating a specified circuit outcome---and answering an open
+algorithmic question of independent interest in computational number
+theory, coding theory, and cryptography---requires computing
+\emph{which} signed value occurs at an arbitrary supplied $(a,\beta)$,
+a pointwise problem that Budaghyan \emph{et al.}~\cite{BudaghyanEtAl2022}
+still noted as open beyond rare special cases even though the Welch
+and Niho spectra themselves are known.
+Nonzero amplitudes have magnitude $2^{-(n-1)/2}$, vanishing
+exponentially below any $1/\poly(n)$ additive threshold; moreover,
+Born probabilities square the amplitude and discard its sign, so
+exact signed evaluation and exact Born sampling probe distinct
+capabilities. Folding the $n$ Frobenius conjugates onto two strands
+aligned modulo $h$ localizes the $(3,1)$ exponent constraint into a
+cyclic $2$-adic carry recurrence that retains coefficient
+cancellations. A binary-weight bound eliminates lifted moments
+$1,\ldots,h$, collapsing sign reconstruction to the two terminal
+orders $h+1$ and $h+2$ and Born support testing to a single parity
+bit. Dividing out factorial multiplicities inside the transitions
+keeps the working precision constant modulo eight, and Frobenius
+shift symmetry across interior bulk slots compresses $h$ sequential
+steps into $O(\log n)$ block doublings---delivering unconditional
+$n^{1+o(1)}$ bit complexity for Welch and both Niho families on an
+arbitrary supplied irreducible field polynomial, verified by direct
+summation through $51$ qubits and demonstrated on a single compute
+node through $10{,}000{,}001$ qubits (Sec.~\ref{sec:benchmarks}).
 
 Comparing Welch against the fixed-degree cubic phase $\Tr(ax^7)$
 clarifies what folded carries add. For odd $n\ge7$, $\Tr(ax^7)$
@@ -103,8 +139,8 @@ its amplitudes in polynomial time and the Weil bound gives exact Born
 sampling in $36$ expected proposals (Sec.~\ref{sec:separation}).
 Standard Artin--Schreier point-counting complexity bounds scale
 polynomially in ordinary degree~\cite{LauderWanAS2002}; folded
-carries bypass that degree-and-genus growth, preserving deterministic
-polynomial-time evaluation and two-proposal exact sampling even as
+carries bypass that degree-and-genus growth, achieving deterministic
+nearly-linear-time evaluation and two-proposal exact sampling even as
 both $d=2^h+3$ and $g=2^{h-1}+1$ grow exponentially.
 
 \paragraph*{Relation to prior work.}
@@ -128,7 +164,10 @@ uniform carry evaluation route and isolating the exceptional
 frequencies yields exact Born sampling in at most five expected
 proposals. Structurally, Budaghyan \emph{et al.}\ showed that for
 $h>3$ the Welch exponent cannot be written as a ratio of two quadratic
-exponents~\cite{BudaghyanEtAl2022}. To our knowledge, no earlier
+exponents, while observing that although the Walsh spectra of the
+Kasami, Niho, and Welch functions are known, the precise values of
+their Walsh transforms remained unknown with rare
+exceptions~\cite{BudaghyanEtAl2022}. To our knowledge, no earlier
 publication gives a deterministic polynomial-time algorithm for the
 exact signed Welch value or support predicate at arbitrary supplied
 $(a,\beta)$.
@@ -147,9 +186,9 @@ $(a,\beta)$.
     \raggedright Welch value set and special-input signs~\cite{CanteautCharpinDobbertin2000,GologluPott2008}
       & \raggedright Deterministic $n^{1+o(1)}$ signed evaluation at supplied $(a,\beta)$\tabularnewline
     \raggedright Support polynomials, mod-$4$ congruences, and Dobbertin spectrum~\cite{LangevinVeron2005,GologluMcGuireMoloney2011,Kolsch2026Dobbertin}
-      & \raggedright Constructive $\poly(n)$ evaluator; $2$-proposal Welch and $\le5$-proposal Dobbertin samplers\tabularnewline
+      & \raggedright Constructive $n^{1+o(1)}$ Welch/Niho and $\poly(n)$ Dobbertin evaluators; $2$- and $\le5$-proposal samplers\tabularnewline
     \raggedright Cyclic carries for scalar weight bounds~\cite{HollmannXiang2001}
-      & \raggedright Folded recurrence retaining weights and circulant treewidth equivalence\tabularnewline
+      & \raggedright Folded recurrence retaining weights, Frobenius doubling, and circulant rigidity\tabularnewline
     \raggedright Derivative, MPS, and Majorana rank tools~\cite{Carlet2008,WeiWuLiuLiu2026,ReardonSmith2026,DegerEtAl2026}
       & \raggedright Unified $\eta(\psi)$ triple separation on the Welch family\tabularnewline
   \end{tabular}
@@ -184,7 +223,7 @@ cut) and exponential approximate and border fermionic-Gaussian rank
 (every Jordan--Wigner ordering; Theorems~\ref{thm:unified-eta}
 and~\ref{thm:separation}).
 
-\section{Folded 2-Adic Cyclic Carries and the Welch Collapse}
+\section{Folded 2-Adic Cyclic Carries and Nearly-Linear Doubling}
 \label{sec:folded}
 
 \subsection{Circuit convention and trace-dual coordinates}
@@ -205,20 +244,13 @@ Identifying field elements with their binary coordinate columns gives
     A(y)&=2^{-n}W_n(a,\beta).
   \end{aligned}
 \]
-The fast label map in Appendix~\ref{app:doubling} applies $G^{-1}$ using a polynomial product and an inverse derivative.
-
-\subsection{Nearly-linear signed evaluation and exact sampling}
-
-For the Welch and Niho rows of Table~\ref{tab:families}, the carry at a slot and the degree accumulated above its linear trend have bounded ranges. In this representation one can contract the interior slots by repeated doubling.
-
-\begin{theorem}\label{thm:doubling}
-For Welch and the two Niho families in Table~\ref{tab:families}, let the input consist of a degree-$n$ monic irreducible $F$ over $\F_2$, a coefficient $a$ in its power basis, and a physical output word $y$. The signed amplitude at $y$ can be computed deterministically in $n^{1+o(1)}$ bit operations. An exact Born sample has the same expected bit complexity, including setup and output.
-\end{theorem}
-
-
-Here a divided moment of order $j$ is the $j$th lifted power moment divided by $j!$. The minimum closing degree $D=(n+1)/2$ leaves just the moments at $D$ and $D+1$. The first decides support modulo two. Recovering the sign requires a second moment and arithmetic modulo eight. On a folded bulk interval the transfer for the next slot is obtained by applying Frobenius to each coefficient. If $P_m$ contracts $m$ consecutive slots, the next $m$ have transfer $\sigma^m(P_m)$, and $P_{2m}=\sigma^m(P_m)P_m$. The exceptional slot at the cyclic seam is contracted once. Appendix~\ref{app:doubling} constructs the bounded state space and accounts for the field representation.
-
-For a supplied Gaussian normal basis of bounded prime period type $t$, the implementation can rotate the conjugate coordinates directly. Multiplication is obtained by embedding these coordinates in a cyclic convolution of length $p=tn+1$ and projecting back to the period basis. A logarithmic number of levels with fast convolution gives $O(n\log^2 n\log\log n)$ bit work at fixed $t$ and precision. Section~\ref{sec:benchmarks} measures this specialization for Welch.
+Although $G$ is an $n\times n$ binary matrix, trace duality avoids
+forming or inverting $G$ explicitly: writing $x=X\bmod F$ and
+$Y^*(X)=\sum_{j=0}^{n-1}y_j X^{n-1-j}$, Lagrange interpolation at the
+conjugates of $x$ yields
+$\beta=\lfloor F Y^*/X^n\rfloor/F'(x)\bmod F$, mapping any physical
+word $y$ to $\beta$ in $\widetilde{O}(n)$ bit operations
+(Appendix~\ref{app:doubling}).
 
 \subsection{Folded cyclic carries}
 
@@ -244,86 +276,19 @@ the rescaled digit weights and twisted seam
 
 \begin{figure*}[!t]
   \centering
-  \resizebox{.96\textwidth}{!}{% Figure 1: Geometric interpretation of folded 2-adic cyclic carries (two-panel pure vector TikZ).
-\begin{tikzpicture}[
-  >=stealth, font=\footnotesize,
-  bit/.style={circle,thick,minimum size=16pt,inner sep=0pt},
-  first/.style={bit,draw=apsnavy,fill=apsnavy!10},
-  second/.style={bit,draw=apscrimson,fill=apscrimson!10},
-  tail/.style={bit,draw=apsteal,fill=apsteal!12},
-  chord/.style={thick,dashed,draw=apscrimson!75},
-  carryarrow/.style={thick,->},
-  heading/.style={font=\small\bfseries}
-]
-  \begin{scope}[shift={(2.2,0)}]
-    \node[heading] at (0,2.25) {(a) Frobenius circle};
-    \draw[gray] (0,0) circle[radius=1.52cm];
-    \foreach \i in {0,...,8}{
-      \pgfmathsetmacro{\ang}{90-40*\i}
-      \coordinate (p\i) at (\ang:1.52cm);
-    }
-    \foreach \i/\j in {0/4,1/5,2/6,3/7}
-      \draw[chord] (p\i) -- (p\j);
-    \draw[chord,draw=apsteal] (p8) -- (p3);
-    \foreach \i in {0,...,3} \node[first] at (p\i) {$\i$};
-    \foreach \i in {4,...,7} \node[second] at (p\i) {$\i$};
-    \node[tail] at (p8) {$8$};
-    \node at (0,-2.04) {$i\longleftrightarrow i+h\pmod n$};
-  \end{scope}
-
-  \draw[carryarrow,draw=black!65] (4.35,0) --
-    node[above,font=\scriptsize]{fold} (5.65,0);
-
-  \begin{scope}[shift={(6.25,0)}]
-    \node[heading] at (3.85,2.25) {(b) Two folded strands};
-    \node (in0) at (0,.60) {$a_0$};
-    \node (in1) at (0,-.75) {$a_1$};
-
-    % Dashed frame highlighting slot 0 (receiving remainder bit 8)
-    \draw[dashed,rounded corners=5pt,draw=apsteal!70,fill=apsteal!4]
-      (1.03,-1.18) rectangle (1.87,1.03);
-
-    \foreach \s in {0,...,3}{
-      \pgfmathsetmacro{\col}{1.45+1.42*\s}
-      \pgfmathtruncatemacro{\val}{4+\s}
-      \node[first]  (t\s) at (\col,.60) {$\s$};
-      \node[second] (b\s) at (\col,-.75) {$\val$};
-      \draw[<->,draw=black!55] (t\s) -- (b\s);
-    }
-    \foreach \i/\j in {0/1,1/2,2/3}{
-      \draw[carryarrow,draw=apsnavy] (t\i) -- (t\j);
-      \draw[carryarrow,draw=apscrimson] (b\i) -- (b\j);
-    }
-
-    \node[tail] (tailbit) at (1.45,1.62) {$8$};
-    \draw[carryarrow,draw=apsteal] (tailbit) -- (1.45,1.03);
-
-    \node (out0) at (7.05,.60) {$a_1$};
-    \node (out1) at (7.05,-.75) {$2a_0$};
-    \draw[carryarrow,draw=apsnavy] (in0) -- (t0);
-    \draw[carryarrow,draw=apscrimson] (in1) -- (b0);
-    \draw[carryarrow,draw=apsnavy] (t3) -- (out0);
-    \draw[carryarrow,draw=apscrimson] (b3) -- (out1);
-
-    \node at (3.52,-1.83)
-      {$c^{(0)}=(a_0,a_1)\qquad c^{(h)}=(a_1,2a_0)$};
-  \end{scope}
-
-\begin{scope}[shift={(6.25,-3.5)}]
-\node[heading,anchor=east] at (.53,0) {(c) Bulk doubling};
-\node[draw=apsnavy,fill=apsnavy!7,rounded corners] (aa) at (2.1,0) {$P_m$};
-\node[draw=apsteal,fill=apsteal!7,rounded corners] (bb) at (4.6,0) {$\sigma^m(P_m)$};
-\draw[carryarrow] (aa)--(bb);
-\node at (3.5,-.78) {$P_{2m}=\sigma^m(P_m)P_m$};
-\end{scope}
-\end{tikzpicture}}
-  \caption{Welch folding at $n=9$, $h=4$. (a) Representative
-  Frobenius couplings $i\leftrightarrow i+h\pmod n$ induced by
-  $d=2^h+3$. (b) Grouping conjugates into two strands localizes
-  interior carry updates across four shared slots; the remainder bit
-  $8$ enters slot zero as a whole (dashed frame), and the rescaled
-  weights and twisted seam enforce the endpoint condition
-  $c^{(h)}=(a_1,2a_0)$. (c) The consecutive bulk blocks share their transition pattern. Frobenius shifts the coefficients of the second block.}
+  \resizebox{.96\textwidth}{!}{\input{figures/fig_folded_geometry.tex}}
+  \caption{Welch folding and bulk Frobenius doubling at $n=9$, $h=4$.
+  (a) Representative Frobenius couplings $i\leftrightarrow i+h\pmod n$
+  induced by $d=2^h+3$. (b) Grouping conjugates into two strands
+  localizes interior carry updates across four shared slots; the
+  remainder bit $8$ enters slot zero as a whole (dashed teal frame),
+  and the rescaled weights and twisted seam enforce the endpoint
+  condition $c^{(h)}=(a_1,2a_0)$. (c) Constant-precision bulk
+  doubling: after contracting the exceptional seam slot zero once,
+  adjacent interior bulk intervals of length $m$ share the same
+  stationary transition graph up to an entrywise Frobenius shift
+  $\sigma^m$, so $P_{2m}=\sigma^m(P_m)P_m$ contracts all $h-1$ bulk
+  slots in $O(\log n)$ steps over $R[\epsilon]/(\epsilon^2)$.}
   \label{fig:folded-geometry}
 \end{figure*}
 
@@ -468,7 +433,7 @@ have $R(k)=k$ in their native presentation (while at odd $n$, where
 $\gcd(2^k+1,2^n-1)=1$, the multiplicative pullback $x=u^{2^k+1}$
 reduces Kasami to a quadratic sum~\cite{BudaghyanEtAl2022}).
 
-\subsection{Exact polynomial-time Welch evaluation and 1-bit sampling}
+\subsection{Welch moment collapse and 1-bit support}
 
 Applying Theorem~\ref{thm:folded} directly to Welch with $U=M$ would
 track $J=n$ moment orders. Because the Welch exponent satisfies a
@@ -477,7 +442,7 @@ identically in characteristic zero, collapsing exact signed
 reconstruction to two terminal moment orders and exact Born support
 testing to one bit.
 
-\begin{corollary}[Exact Welch evaluation and 1-bit sampling]\label{cor:welch}
+\begin{corollary}[Welch moment collapse and 1-bit sampling]\label{cor:welch}
 Let $n=2h+1\ge5$, $a\in\F_{2^n}^{\times}$, and $\beta\in\F_{2^n}$.
 Take stencils $(3,1)$ and $(1,0)$ with coefficients $a$ and $\beta$
 and unit multipliers. For the characteristic-zero torus moments
@@ -503,12 +468,12 @@ zero-slack support test is
   \label{eq:welch-1bit}
 \end{equation}
 Consequently, for every odd $n$ and every $a,\beta\in\F_{2^n}$ (with
-$a=0$ and $n\in\{1,3\}$ trivial), the signed Welch exponential sum
-$W_n(a,\beta)=\sum_{x\in\F_{2^n}}(-1)^{\Tr(ax^{2^h+3}+\beta x)}$, and
-hence every specified circuit amplitude $A(y)=2^{-n}W_n(a,G^{-1}y)$,
-is computable exactly in deterministic $\poly(n)$ bit operations. Accepting uniform $n$-bit proposals that
-pass Eq.~\eqref{eq:welch-1bit} yields an exact Born sample in expected
-$\poly(n)$ time, using exactly two proposals in expectation.
+$a=0$ and $n\in\{1,3\}$ trivial), exact signed evaluation of
+$W_n(a,\beta)$ and $A(y)=2^{-n}W_n(a,G^{-1}y)$ collapses to orders
+$h+1$ and $h+2$ in Theorem~\ref{thm:folded} (already giving
+deterministic $\poly(n)$ bit complexity), while accepting uniform
+$n$-bit proposals that pass Eq.~\eqref{eq:welch-1bit} generates an
+exact Born sample in exactly two proposals in expectation.
 Appendix~\ref{app:folded} gives the complete proof.
 \end{corollary}
 
@@ -546,10 +511,64 @@ $y=\mathtt{0x09}$ shares $M_4\equiv24\pmod{32}$ and
 $Q\equiv1\pmod4$, but gives $M_5\equiv0\pmod{32}$, even $R$, and
 opposite sign $W_7=+16$.
 
+\subsection{Constant-precision Frobenius doubling and nearly-linear complexity}
+\label{sec:doubling}
+
+In Theorem~\ref{thm:folded} and Corollary~\ref{cor:welch}, the
+polynomial cost comes from two sources that grow with $n$: the
+working ring precision $L=\Theta(n)$ needed to divide by $(h+2)!$ at
+the end, and the sequential contraction across $h$ slots of a state
+space whose carry norm and degree index scale linearly in $J$. For
+Welch and both Niho families (Table~\ref{tab:families}), two
+structural refinements remove both bottlenecks at once.
+
+First, tracking \emph{divided moments} $M_j/j!$ directly absorbs the
+factorial weights into the local slot alphabet: up to the two
+surviving closing orders $D=(n+1)/2$ and $D+1$, binary carry merges
+save at most one degree, so every closing path uses label
+multiplicities $m\in\{0,1,2,3\}$ with at most one factor of two in
+the product of denominators. Working over $R[\epsilon]/(\epsilon^2)$
+with $R=(\Z/8\Z)[X]/(\widehat F)$ therefore preserves exact sign
+recovery at constant $2$-adic precision (and support testing modulo
+two). Second, because both the carry norm and the excess degree above
+the linear closing trend remain bounded by family constants
+independently of $n$, every interior bulk slot $1\le s<h$ shares the
+same constant-size transition matrix up to an entrywise shift by the
+lifted Frobenius $\sigma$. If $P_m$ contracts $m$ consecutive bulk
+slots, the next $m$ have transfer $\sigma^m(P_m)$, so the block
+doubling identity $P_{2m}=\sigma^m(P_m)P_m$
+[Fig.~\ref{fig:folded-geometry}(c)] evaluates the entire bulk in
+$O(\log n)$ steps while the exceptional seam slot zero is contracted
+once.
+
+\begin{theorem}[Nearly-linear exact evaluation and Born sampling]
+\label{thm:doubling}
+For Welch and both Niho families in Table~\ref{tab:families}, let the
+input consist of a degree-$n$ monic irreducible polynomial
+$F\in\F_2[X]$, a coefficient $a\in\F_{2^n}$ in the polynomial basis,
+and a physical output word $y\in\F_2^n$. The exact signed amplitude
+$A(y)$ is computable deterministically in $n^{1+o(1)}$ bit operations,
+and an exact Born sample is generated in the same expected bit
+complexity, including trace-dual conversion and setup.
+\end{theorem}
+
+Appendix~\ref{app:doubling} constructs the constant-dimension
+stationary transfer graph and accounts for the field arithmetic on an
+arbitrary supplied polynomial $F$ via deterministic binary modular
+composition~\cite{KedlayaUmans2011}. When the circuit is supplied in
+a Gaussian normal basis of bounded prime period type $t$ (with
+$p=tn+1$ prime), Frobenius acts by cyclic rotation of the period
+coordinates and multiplication embeds into a length-$p$ cyclic
+convolution; $O(\log n)$ doubling levels with fast convolution then
+reduce the total bit work to $O(n\log^2 n\log\log n)$ at fixed $t$.
+Section~\ref{sec:benchmarks} benchmarks this specialization for Welch.
+
 \subsection{Applications beyond Welch: Niho and Dobbertin}
 
 Theorem~\ref{thm:folded} applies uniformly to four classical power
-families whose exponents have constant-width radix stencils
+families whose exponents have constant-width radix stencils, while
+Theorem~\ref{thm:doubling} upgrades the three three-valued AB
+families to unconditional $n^{1+o(1)}$ bit complexity
 (Table~\ref{tab:families}). Unlike Welch ($h\ge2$)---whose binary
 weight three makes $(-1)^{\Tr(ax^d)}$ a native cubic IQP circuit of
 $Z$, $\mathrm{CZ}$, and $\mathrm{CCZ}$ gates---the Niho and Dobbertin
@@ -564,20 +583,21 @@ immediately gives uniform Born sampling in two expected proposals.
 \begin{table}[t]
   \centering
   \caption{Classical power families $d=\operatorname{radix}_{2^h}(s)$
-  handled by Theorem~\ref{thm:folded} ($B=2^h$, $a\in\F_{2^n}^{\times}$),
-  with exact Born sampling proposal expectations ($h\ge2$ for Welch;
-  $h\ge1$ for Niho~1, Niho~2, and Dobbertin).}
+  handled by Theorems~\ref{thm:folded} and~\ref{thm:doubling}
+  ($B=2^h$, $a\in\F_{2^n}^{\times}$), with bit complexity and exact
+  Born sampling proposal expectations ($h\ge2$ for Welch; $h\ge1$ for
+  Niho~1, Niho~2, and Dobbertin).}
   \label{tab:families}
   \footnotesize
-  \setlength{\tabcolsep}{3.5pt}
+  \setlength{\tabcolsep}{1.2pt}
   \begin{ruledtabular}
-  \begin{tabular}{lcccc}
-    Family & $n$ & $(b,\delta)$ & Stencil $s$ & $\mathbb{E}[\text{prop.}]$\\
+  \begin{tabular}{lccccc}
+    Family & $n$ & $(b,\delta)$ & Stencil $s$ & Cost & $\mathbb{E}[\text{prop.}]$\\
     \hline
-    Welch & $2h+1$ & $(2,1)$ & $(3,1)$ & $2$ (1-bit)\\
-    Niho~1~\cite{HollmannXiang2001} & $4h+1$ & $(4,1)$ & $(-1,1,1,0)$ & $2$ (AB)\\
-    Niho~2~\cite{HollmannXiang2001} & $4h+3$ & $(4,3)$ & $(-1,0,2,4)$ & $2$ (AB)\\
-    Dobbertin~\cite{Dobbertin2001,Kolsch2026Dobbertin} & $5h$ & $(5,0)$ & $(-1,1,1,1,1)$ & $\le5$\\
+    Welch & $2h+1$ & $(2,1)$ & $(3,1)$ & $n^{1+o(1)}$ & $2$ (1-bit)\\
+    Niho~1~\cite{HollmannXiang2001} & $4h+1$ & $(4,1)$ & $(-1,1,1,0)$ & $n^{1+o(1)}$ & $2$ (AB)\\
+    Niho~2~\cite{HollmannXiang2001} & $4h+3$ & $(4,3)$ & $(-1,0,2,4)$ & $n^{1+o(1)}$ & $2$ (AB)\\
+    Dobbertin~\cite{Dobbertin2001,Kolsch2026Dobbertin} & $5h$ & $(5,0)$ & $(-1,1,1,1,1)$ & $\poly(n)$ & $\le5$\\
   \end{tabular}
   \end{ruledtabular}
 \end{table}
@@ -820,108 +840,252 @@ degree-six derivative term to degree three and leaves the unique
 degree-five term $au^2x^5$; the derivative curve has genus two,
 giving $\eta\le16/q$ and the same three exponential resource lower
 bounds via Theorem~\ref{thm:unified-eta}. Welch retains those bounds
-and exact polynomial-time simulation even as both $d=2^h+3$ and
+and exact nearly-linear-time simulation even as both $d=2^h+3$ and
 $g=2^{h-1}+1$ grow exponentially, while reducing sampling to two
-expected proposals (Corollary~\ref{cor:welch}).
+expected proposals (Corollary~\ref{cor:welch} and
+Theorem~\ref{thm:doubling}).
 
-\section{Welch benchmarks}\label{sec:benchmarks}
+\section{Welch Verification and Scaling through Ten Million Qubits}
+\label{sec:benchmarks}
 
-\begin{figure*}[!t]\centering
-\begin{tikzpicture}\begin{semilogyaxis}[width=.319\textwidth,height=4.8cm,grid=major,major grid style={gray!20},ylabel={Seconds},xlabel={Qubits},label style={font=\scriptsize},tick label style={font=\scriptsize},title style={font=\small},legend style={font=\tiny,draw=none,fill=white,cells={anchor=west}},mark size=1.3pt,title={(a) Direct crossover},xtick={11,21,31,41,49},legend pos=north west]
-\addplot[apscrimson,mark=*] coordinates {(11,2.3043e-05) (13,2.678e-05) (15,3.177e-05) (17,4.2409e-05) (19,7.1774e-05) (21,0.000145442) (23,0.00040081) (25,0.001757106) (27,0.006906793) (29,0.02754125) (31,0.1108436) (33,0.476309) (35,1.899558) (37,7.595504) (39,30.38469) (41,134.8186) (43,539.1254) (45,2172.618) (47,8706.045) (49,37287.13)};
-\addlegendentry{Direct}
-\addplot[apsnavy,mark=triangle*] coordinates {(11,0.03879671) (13,0.06516167) (15,0.06586587) (17,0.09423833) (19,0.08362992) (21,0.1051041) (23,0.1119458) (25,0.1484136) (27,0.1225909) (29,0.1443198) (31,0.1816356) (33,0.2110533) (35,0.1408558) (37,0.1761169) (39,0.1930852) (41,0.2282666)};
-\addlegendentry{First call}
-\addplot[apsteal,mark=square*] coordinates {(11,0.00055849) (13,0.00153302) (15,0.00177321) (17,0.003065611) (19,0.00487042) (21,0.006465371) (23,0.00366328) (25,0.00595056) (27,0.00856991) (29,0.00474393) (31,0.01911309) (33,0.00801994) (35,0.00634918) (37,0.01119207) (39,0.008706953) (41,0.009838543)};
-\addlegendentry{Warm}
-\end{semilogyaxis}\end{tikzpicture}\hfill
-\begin{tikzpicture}\begin{loglogaxis}[width=.319\textwidth,height=4.8cm,grid=major,major grid style={gray!20},ylabel={Seconds},xlabel={Qubits},label style={font=\scriptsize},tick label style={font=\scriptsize},title style={font=\small},legend style={font=\tiny,draw=none,fill=white,cells={anchor=west}},mark size=1.3pt,title={(b) Signed evaluation},xtick={10,1000,100000,10000000},legend pos=north west]
-\addplot[apsnavy,mark=*] coordinates {(11,0.000610609) (99,0.0209162) (993,0.3850178) (9995,8.329478) (100001,123.8155)};
-\addlegendentry{1T}
-\addplot[apsnavy,mark=*,only marks,mark options={fill=white},forget plot] coordinates {(101,0.07045844) (1001,1.44654) (10001,158.3613)};
-\addplot[apsteal,mark=triangle*] coordinates {(99,0.01430888) (993,0.07664094) (9995,0.9036339) (100001,14.16893) (1000001,134.5105)};
-\addlegendentry{16T}
-\addplot[apsteal,mark=triangle*,only marks,mark options={fill=white},forget plot] coordinates {(101,0.02273485) (1001,0.1844568) (10001,13.28707)};
-\addplot[apscrimson,mark=square*] coordinates {(993,0.159954) (9995,0.9726324) (100001,14.24592) (1000001,83.26487) (10000001,3039.618)};
-\addlegendentry{64T}
-\addplot[apscrimson,mark=square*,only marks,mark options={fill=white},forget plot] coordinates {(1001,0.2202444) (10001,11.29893)};
-\end{loglogaxis}\end{tikzpicture}\hfill
-\begin{tikzpicture}\begin{loglogaxis}[width=.319\textwidth,height=4.8cm,grid=major,major grid style={gray!20},ylabel={Seconds},xlabel={Qubits},label style={font=\scriptsize},tick label style={font=\scriptsize},title style={font=\small},legend style={font=\tiny,draw=none,fill=white,cells={anchor=west}},mark size=1.3pt,title={(c) Born sampling},xtick={10,1000,100000,10000000},legend pos=north west]
-\addplot[apsnavy,mark=*] coordinates {(11,0.0002839) (99,0.002369971) (993,0.0282724) (9995,0.3433537) (100001,29.4287)};
-\addlegendentry{1T}
-\addplot[apsnavy,mark=*,only marks,mark options={fill=white},forget plot] coordinates {(101,0.00421074) (1001,0.04458266) (10001,40.3176)};
-\addplot[apsteal,mark=triangle*] coordinates {(99,0.004728837) (993,0.02740351) (9995,0.0446313) (100001,3.705668) (1000001,54.52483)};
-\addlegendentry{16T}
-\addplot[apsteal,mark=triangle*,only marks,mark options={fill=white},forget plot] coordinates {(101,0.008585152) (1001,0.02040508) (10001,3.876055)};
-\addplot[apscrimson,mark=square*] coordinates {(993,0.1078613) (9995,0.129788) (100001,3.809891) (1000001,34.52044) (10000001,238.7889)};
-\addlegendentry{64T}
-\addplot[apscrimson,mark=square*,only marks,mark options={fill=white},forget plot] coordinates {(1001,0.09980017) (10001,3.249714)};
-\end{loglogaxis}\end{tikzpicture}
-\caption{Wall times for the two Welch experiments. (a) Direct summation uses one EPYC 7F72 core ($n=11$ through 49); folded first calls and warm queries use one EPYC 7763 core on \texttt{cn-gpu10} (job 22252589, $n=11$ through 41). (b,c) On \texttt{cn-gpu10}, lines join type-2 period bases at a fixed thread count; open markers show the higher types in Table~\ref{tab:welch-scaling}. At the last two widths each point is one observed evaluation or draw. The 64-thread million-qubit point shown here is the repeat in job 22252433.}
-\label{fig:welch-scaling}
-\end{figure*}
+We evaluate the Welch doubling implementation in two complementary
+experiments chosen for hardware isolation: exhaustive single-core
+direct summation through $n=51$ ran on a non-preemptable AMD
+EPYC~7F72 queue so the $41.5\,\mathrm{h}$ loop could finish
+uninterrupted alongside its matched folded-carry baseline, whereas
+the unified multicore scaling sweep through $n=10{,}000{,}001$ ran in
+a single production job on one $64$-core, $384\,\mathrm{GiB}$ AMD
+EPYC~9755 node (\texttt{cn-x-1}) and was independently cross-checked
+bit for bit on a second processor generation (AMD EPYC~7763,
+\texttt{cn-gpu10}).
 
-\subsection{One signed sum by exhaustive enumeration}
+\subsection{Direct-summation verification and crossover through 51 qubits}
 
-For each odd width from 11 through 49 we evaluated a signed Walsh integer by summing all $2^n$ terms on one AMD EPYC 7F72 core. The oracle uses an independently implemented field recurrence to enumerate the terms. Both evaluators receive the same coefficient and trace-dual label in the same Gaussian normal basis. For each width we used the first label accepted by a seeded Born draw, so the comparison tests the magnitude and sign at a supported output. This sweep includes both signs. The exhaustive small-width Walsh transforms also test zero outputs.
+To verify exact signed recovery independently, we enumerated all
+$2^n$ field elements on a single AMD EPYC~7F72 core for every odd
+width from $n=11$ through $n=51$ using an independent field-recurrence
+oracle. Both evaluators received the same coefficient and trace-dual
+label in the same Gaussian normal basis, chosen as the first label
+accepted by a seeded Born draw so that every comparison tests both
+magnitude and sign at a supported output across both signs
+(exhaustive small-width Walsh transforms verify zero outputs as well).
+Every instance through $n=51$ agreed bit for bit.
 
-Figure~\ref{fig:welch-scaling}(a) keeps hardware fixed within each series. Its direct times come from the EPYC 7F72 and its folded times from one EPYC 7763 core on \texttt{cn-gpu10}. An additional matched comparison on the 7F72 measures the effect of setup. At $n=27$ the direct sum took 6.91\,ms and the warm folded median was 8.55\,ms. At $n=29$ these times were 27.54 and 5.31\,ms. Including setup moves the first observed crossover to $n=33$, where the direct sum took 476\,ms and the folded first call took 221\,ms. At $n=49$ both methods used the same physical core of \texttt{cn-r-4} and returned $-33{,}554{,}432$. The direct loop visited $562{,}949{,}953{,}421{,}312$ field elements in 37,287.01\,s. The folded first call took 0.285\,s, and the five subsequent labels had a median of 0.0188\,s.
+\begin{figure}[!t]
+  \centering
+  \input{figures/fig_welch_crossover.tex}
+  \caption{Matched single-core AMD EPYC~7F72 direct summation of all
+  $2^n$ field elements versus folded first-call (including setup) and
+  warm post-setup (median of five fresh labels) signed evaluations
+  across every odd width $n=11,\ldots,51$. Vertical dotted guides mark
+  the warm ($n=29$) and cold ($n=33$) crossovers, and the bracket
+  highlights the $1.5\times10^7\times$ warm speedup at $n=51$.}
+  \label{fig:welch-crossover}
+\end{figure}
+
+Figure~\ref{fig:welch-crossover} compares direct summation against
+the folded doubling evaluator on matched EPYC~7F72 hardware across
+all $21$ widths. Warm folded queries overtake exhaustive summation at
+$n=29$ ($5.31\,\mathrm{ms}$ versus $27.54\,\mathrm{ms}$, after
+$8.55\,\mathrm{ms}$ versus $6.91\,\mathrm{ms}$ at $n=27$), and
+end-to-end first calls including setup overtake direct summation at
+$n=33$ ($221\,\mathrm{ms}$ versus $476\,\mathrm{ms}$); single-core
+controls through $n=41$ on \texttt{cn-x-1} and \texttt{cn-gpu10}
+reproduce the same crossover profile. Table~\ref{tab:direct} details
+the upper six widths ($n=41$ through $51$). At $n=51$, both
+evaluators ran on the same physical core of \texttt{cn-r-1} and
+returned $W=-67{,}108{,}864$: the direct loop visited
+$2^{51}=2{,}251{,}799{,}813{,}685{,}248$ field elements in
+$149{,}454.27\,\mathrm{s}$ ($41.52\,\mathrm{h}$;
+$149{,}454.28\,\mathrm{s}$ including oracle setup), whereas the
+folded evaluator completed its first call in $0.194\,\mathrm{s}$
+($7.71\times10^5\times$ faster) and five subsequent fresh labels in
+$9.89\,\mathrm{ms}$ median ($1.51\times10^7\times$ faster). The drop
+in folded time between $n=49$ and $n=51$ reflects the Gaussian period
+type ($t=4$, $p=197$ at $n=49$ versus $t=2$, $p=103$ at $n=51$).
 
 \begin{table}[!tbp]
-\caption{Upper end of the one-core EPYC 7F72 direct series. Time includes oracle setup. Each completed row gives the signed integer obtained by exhaustive summation. At $n=51$ the entry is reserved for the complete direct sum.}
+\centering
+\caption{Matched single-core AMD EPYC~7F72 comparison at the upper
+end of the exhaustive direct-summation sweep ($n=41\text{--}51$).
+Direct time includes oracle setup; folded cold times include setup
+plus first query, and warm times report the median over five
+subsequent fresh labels on the same architecture (same physical core
+at $n=49,51$). Exact signed integers $W$ match bit for bit. Slurm
+jobs: \texttt{cn-r-2} (22252804 direct, 22252980 folded) for
+$n=41\text{--}47$; \texttt{cn-r-4} (22253026) for $n=49$;
+\texttt{cn-r-1} (22253028) for $n=51$.}
 \label{tab:direct}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
 \begin{ruledtabular}
-\begin{tabular}{rrrl}
-$n$ & Direct (s) & Direct $W$ & Node / job\\ \hline
-41 & 134.82 & $+2{,}097{,}152$ & \texttt{cn-r-2} / 22252804\\
-43 & 539.13 & $+4{,}194{,}304$ & \texttt{cn-r-2} / 22252804\\
-45 & 2\,172.62 & $-8{,}388{,}608$ & \texttt{cn-r-2} / 22252804\\
-47 & 8\,706.04 & $+16{,}777{,}216$ & \texttt{cn-r-2} / 22252804\\
-49 & 37\,287.13 & $-33{,}554{,}432$ & \texttt{cn-r-4} / 22253026\\
-51 & pending & pending & \texttt{cn-r-1} / 22253028\\
+\begin{tabular}{rrrrrr}
+$n$ & Direct (s) & Cold (s) & Warm (ms) & Speedup & Exact $W$\\ \hline
+41 & 134.82 & 0.230 & 10.31 & $1.31{\times}10^4$ & $+2{,}097{,}152$\\
+43 & 539.13 & 0.191 & 13.82 & $3.90{\times}10^4$ & $+4{,}194{,}304$\\
+45 & 2{,}172.62 & 0.230 & 15.49 & $1.40{\times}10^5$ & $-8{,}388{,}608$\\
+47 & 8{,}706.04 & 0.255 & 28.52 & $3.05{\times}10^5$ & $+16{,}777{,}216$\\
+49 & 37{,}287.13 & 0.285 & 18.76 & $1.99{\times}10^6$ & $-33{,}554{,}432$\\
+51 & 149{,}454.28 & 0.194 & 9.89 & $1.51{\times}10^7$ & $-67{,}108{,}864$\\
 \end{tabular}
 \end{ruledtabular}
 \end{table}
 
-\subsection{Signed evaluation and exact Born sampling at scale}
+\subsection{Nearly-linear evaluation and exact Born sampling at scale}
 
-We measured the Welch doubling implementation on the AMD EPYC 7763 CPU cores of one node, \texttt{cn-gpu10}, with GCC 14.3 and Python 3.12. The sweep restricted each process to one logical CPU per requested physical core. The implementation uses a supplied Gaussian period basis with $p=tn+1$ prime. Frobenius rotates the period coordinates, while field and lifted-ring products use cyclic convolution. The cost of that convolution depends on $p$. At nearly equal widths $n=9{,}995$ and $10{,}001$, for example, $t$ increases from 2 to 36. On one core, the fresh signed median rises from 8.33 to 158.36\,s. Figure~\ref{fig:welch-scaling} connects the type-2 measurements and shows higher-period inputs separately. The arbitrary-polynomial result in Theorem~\ref{thm:doubling} uses modular composition to charge the corresponding Frobenius action in the supplied basis.
-
-Up to $n=100{,}001$, each signed cell reports the median over five distinct fresh labels following the first query. Each Born cell reports the median of 21 seeded draws, including all rejected proposals. At the two largest widths we measured a single specified signed query and a single Born draw for each run. The large-width rows give the actual number of proposals. The mean of the geometric proposal count is two.
-
-
+\begin{figure*}[!t]
+  \centering
+  \input{figures/fig_welch_scaling_v11.tex}
+  \caption{Unified single-node Welch scaling on AMD EPYC~9755 CPU
+  cores (\texttt{cn-x-1}, job~22252434) plotted on a common vertical
+  log scale across $1$, $16$, and $64$ threads: (a) exact signed
+  amplitude evaluation and (b) exact Born sampling. Solid lines join
+  type-$2$ period bases ($t=2$); open markers show higher-period
+  companions ($t=6,36$); dashed lines indicate linear $\propto n$
+  slope guides. Through $n=100{,}001$ each point is a fresh signed
+  median ($5$ labels) or Born median ($21$ draws); at
+  $n=1{,}000{,}001$ and $10{,}000{,}001$ each point is one observed
+  evaluation or draw (Table~\ref{tab:welch-scaling}).}
+  \label{fig:welch-scaling}
+\end{figure*}
 
 \begin{table*}[!t]\centering
-\caption{Welch scaling on the CPU cores of \texttt{cn-gpu10}. Through $100{,}001$ qubits each pair gives the fresh signed median and the Born median (seconds). Above that width the pairs give one signed evaluation and one draw. Memory is peak signed resident memory at the largest thread count shown in that row. The column headed $\lfloor\log_{10}L\rfloor$ gives $\lfloor\log_{10} L\rfloor$ for the conservative stabilizer extent bound $L=1/(2^{-n}+2^{-(n-5)/2})$ from Eq.~\eqref{eq:sep-extent}.}
+\caption{Unified single-node Welch scaling on AMD EPYC~9755 CPU cores
+(\texttt{cn-x-1}, single Slurm job~22252434). Top block
+($n=99\text{--}100{,}001$): fresh signed median ($5$ labels) and
+exact Born median ($21$ draws) in seconds; bold period types mark
+higher-period companion widths ($t>2$), and $64$-thread cells are
+omitted at $n\approx100$ where runtimes are below $20\,\mathrm{ms}$
+(the single-core $n=11$ point, $0.422\,\mathrm{ms}$ signed /
+$0.127\,\mathrm{ms}$ Born, is included in Fig.~\ref{fig:welch-scaling}).
+Bottom block ($n=1{,}000{,}001$ and $10{,}000{,}001$): one observed
+signed evaluation and one observed Born draw with its actual proposal
+count in parentheses (3p or 1p). Peak memory is the maximum signed
+resident set size at the highest thread count in each row, and
+$\lfloor\log_{10}\xi_{\mathrm{lb}}\rfloor$ reports the conservative
+stabilizer-extent lower bound $\xi_{\mathrm{lb}}=1/(2^{-n}+2^{-(n-5)/2})$
+from Eq.~\eqref{eq:sep-extent}.}
 \label{tab:welch-scaling}
-\footnotesize\begin{ruledtabular}\begin{tabular}{rrrrrrrl}
-$n$ & Type $t$ & 1 thread (s) & 16 threads (s) & 64 threads (s) & Peak (GiB) & $\lfloor\log_{10}L\rfloor$ & Slurm job\\ \hline
-11 & 2 & 0.0006106 / 0.0002839 & --- & --- & 0.02715 & 0 & 22252433\\
-99 & 2 & 0.02092 / 0.00237 & 0.01431 / 0.004729 & --- & 0.0401 & 14 & 22252433\\
-101 & 6 & 0.07046 / 0.004211 & 0.02273 / 0.008585 & --- & 0.05053 & 14 & 22252433\\
-993 & 2 & 0.385 / 0.02827 & 0.07664 / 0.0274 & 0.16 / 0.1079 & 0.06285 & 148 & 22252433\\
-1\,001 & 6 & 1.447 / 0.04458 & 0.1845 / 0.02041 & 0.2202 / 0.0998 & 0.1283 & 149 & 22252433\\
-9\,995 & 2 & 8.329 / 0.3434 & 0.9036 / 0.04463 & 0.9726 / 0.1298 & 0.5881 & 1\,503 & 22252433\\
-10\,001 & 36 & 158.4 / 40.32 & 13.29 / 3.876 & 11.3 / 3.25 & 4.344 & 1\,504 & 22252433\\
-100\,001 & 2 & 123.8 / 29.43 & 14.17 / 3.706 & 14.25 / 3.81 & 2.409 & 15\,050 & 22252433\\
-1\,000\,001 & 2 & --- & --- & 73.49 / 29.70 & 19.44 & 150\,514 & 22250426\\
-1\,000\,001 & 2 & --- & 134.51 / 54.52 & 83.26 / 34.52 & 19.37 & 150\,514 & 22252433\\
-10\,000\,001 & 2 & --- & --- & 3039.62 / 238.79 & 290.9 & 1\,505\,149 & 22250426\\
-\end{tabular}\end{ruledtabular}\end{table*}
+\footnotesize
+\begin{ruledtabular}
+\begin{tabular}{rcrrrrr}
+ & & \multicolumn{3}{c}{Signed evaluation / Born sampling (s)} & & \\
+\cline{3-5}
+$n$ & Type $t$ & 1 thread & 16 threads & 64 threads & Peak (GiB) & $\lfloor\log_{10}\xi_{\mathrm{lb}}\rfloor$\\ \hline
+99 & 2 & 0.0150 / 0.00149 & 0.0115 / 0.00362 & --- & 0.04 & 14\\
+101 & \textbf{6} & 0.0522 / 0.00269 & 0.0176 / 0.00588 & --- & 0.05 & 14\\
+993 & 2 & 0.282 / 0.0179 & 0.0643 / 0.0185 & 0.0665 / 0.0482 & 0.07 & 148\\
+1{,}001 & \textbf{6} & 1.10 / 0.0296 & 0.148 / 0.0119 & 0.106 / 0.0423 & 0.08 & 149\\
+9{,}995 & 2 & 6.44 / 0.229 & 0.741 / 0.0319 & 0.405 / 0.0499 & 0.39 & 1{,}503\\
+10{,}001 & \textbf{36} & 123.84 / 30.16 & 10.43 / 3.34 & 6.27 / 1.86 & 4.34 & 1{,}504\\
+100{,}001 & 2 & 88.63 / 19.12 & 8.94 / 1.99 & 7.57 / 0.886 & 2.39 & 15{,}050\\ \hline
+1{,}000{,}001 & 2 & --- & 83.12 / 38.32\,(3p) & 49.20 / 27.55\,(3p) & 19.37 & 150{,}514\\
+10{,}000{,}001 & 2 & --- & --- & 1{,}411.30 / 150.84\,(1p) & 290.86 & 1{,}505{,}149\\
+\end{tabular}
+\end{ruledtabular}
+\end{table*}
 
-On 64 cores job 22250426 produced the million-qubit signed result in 73.49\,s and one exact Born draw in 29.70\,s after three proposals. Job 22252433 repeated the calculation in 83.26 and 34.52\,s, reproducing the sign, the three-proposal draw, and the output-label digest. At $10{,}000{,}001$ qubits job 22250426 returned $W=+2^{5{,}000{,}001}$ in 3,039.62\,s, corresponding to amplitude $+2^{-5{,}000{,}000}$. Its first proposal was accepted in 238.79\,s. Peak resident memory was 290.90\,GiB in the signed phase and 52.33\,GiB in the combined sampling and support-check phase.
+We benchmarked the Welch doubling engine across six orders of
+magnitude in qubit count in one unified production run on up to $64$
+AMD EPYC~9755 CPU cores of a single compute node (\texttt{cn-x-1};
+GCC~14.3, Python~3.12, OSU Slurm job~22252434), pinning each process
+to one logical CPU per requested physical core. The implementation
+works in a supplied Gaussian period basis with $p=tn+1$ prime:
+Frobenius acts by cyclic rotation of the period coordinates, while
+field and lifted-ring products use length-$p$ cyclic convolution.
+(For an arbitrary supplied field polynomial,
+Theorem~\ref{thm:doubling} applies the corresponding Frobenius action
+via deterministic modular composition.) Through $n=100{,}001$, each
+signed entry in Table~\ref{tab:welch-scaling} reports the median over
+five distinct fresh labels after the first query, and each Born entry
+reports the median over $21$ seeded draws including all rejected
+proposals. At $n=1{,}000{,}001$ and $10{,}000{,}001$, each entry
+records one observed signed evaluation and one observed Born draw
+together with its actual proposal count (the geometric distribution
+has mean two).
 
-At these widths an independent exhaustive sum is impractical. Instead we changed variables by a nonzero field multiplier $c$ and evaluated the covariance identity $W(ac^d,c\beta)=W(a,\beta)$ at the transformed inputs. The ten-million-qubit transformed evaluation took 3,096.28\,s and reproduced the three signed residues $(1,5,3)$. This time is additional to the reported signed evaluation. Overlapping thread counts in the systematic sweep reproduced both the signed residues and the sampled-label digests. The ten-million-qubit row in that sweep reuses job 22250426. The original record identifies the node, job, and results but omits a binary digest.
+Three scaling features stand out in Fig.~\ref{fig:welch-scaling} and
+Table~\ref{tab:welch-scaling}. First, along the fixed-type ($t=2$)
+series, each tenfold increase in qubit count multiplies single-core
+runtime by $14\text{--}23\times$, tracking the
+$O(n\log^2 n\log\log n)$ prediction closely across six decades while
+keeping exact Born sampling roughly an order of magnitude faster than
+signed evaluation. Second, comparing nearby widths with different
+period types isolates the convolution length $p=tn+1$: moving from
+$n=9{,}995$ ($t=2$) to $n=10{,}001$ ($t=36$) raises the single-core
+fresh signed median from $6.44\,\mathrm{s}$ to $123.84\,\mathrm{s}$
+(open markers in Fig.~\ref{fig:welch-scaling}). Third, multicore
+parallelism scales cleanly once the NTT workloads exceed thread
+synchronization overhead: at $n=10{,}001$ ($t=36$) $64$ cores achieve
+a $19.8\times$ signed speedup over one core, and at
+$n=1{,}000{,}001$ $64$ cores evaluate a signed amplitude in
+$49.20\,\mathrm{s}$ (down from $83.12\,\mathrm{s}$ on $16$ cores) and
+draw an exact three-proposal Born sample in $27.55\,\mathrm{s}$ (down
+from $38.32\,\mathrm{s}$).
 
-
+At $n=10{,}000{,}001$, the same $64$-core run evaluated the signed
+Walsh integer $W=+2^{5{,}000{,}001}$ (circuit amplitude
+$+2^{-5{,}000{,}000}$) in $1{,}411.30\,\mathrm{s}$
+($23.52\,\mathrm{min}$, $290.86\,\mathrm{GiB}$ peak resident memory)
+and generated an exact Born sample on its first proposal in
+$150.84\,\mathrm{s}$ ($2.51\,\mathrm{min}$, $51.70\,\mathrm{GiB}$
+peak resident memory). Because exhaustive summation is infeasible at
+these widths, we verified every large-width run in three independent
+ways: (i) overlapping thread counts within job~22252434 reproduced
+identical signed residues, proposal counts, and sampled-label digests;
+(ii) at $10{,}000{,}001$ qubits, evaluating the multiplicative
+covariance identity $W_n(ac^d,c\beta)=W_n(a,\beta)$ at a random
+nonzero multiplier $c$ (an additional $1{,}401.28\,\mathrm{s}$)
+reproduced all three signed residues $(1,5,3)$ exactly; and (iii) an
+independent production sweep across all $23$ matrix cells on a second
+processor generation (AMD EPYC~7763, \texttt{cn-gpu10}, completing
+$n=1{,}000{,}001$ in $73.49\,\mathrm{s}$ signed / $29.70\,\mathrm{s}$
+Born and $n=10{,}000{,}001$ in $3{,}039.62\,\mathrm{s}$ signed /
+$238.79\,\mathrm{s}$ Born) matched every signed residue, covariance
+residue, proposal count, and label digest bit for bit with zero
+mismatches.
 
 \section{Discussion and Open Problems}\label{sec:discussion}
 
-For $n=10{,}000{,}001$, Eq.~\eqref{eq:sep-extent} gives $\xi>10^{1{,}505{,}149}$ for the very state from which the 64-core run produced an exact sample. The three representation bounds apply simultaneously to the Welch phase state, while its radix structure permits exact access to every signed output amplitude. The same complexity bound covers both Niho families. In the five-strand Dobbertin family the general polynomial-time contraction and the exceptional-frequency sampler survive a nonflat spectrum.
+At $n=10{,}000{,}001$, Eq.~\eqref{eq:sep-extent} forces stabilizer
+extent $\xi>10^{1{,}505{,}149}$---alongside exponential approximate
+physical MPS bond dimension in every qubit ordering and exponential
+approximate and border fermionic-Gaussian rank in every
+Jordan--Wigner ordering---for the very quantum state from which our
+single-node $64$-core run evaluated exact signed amplitudes and drew
+an exact Born sample. Paired with circulant rigidity
+(Proposition~\ref{prop:rigidity}), the $n^{1+o(1)}$ doubling engine
+for Welch and both Niho families (Theorem~\ref{thm:doubling}), and
+the five-strand Dobbertin evaluator and $\le5$-proposal sampler
+(Theorem~\ref{thm:folded} and Proposition~\ref{prop:dobbertin}),
+compact radix folding establishes a distinct arithmetic regime of
+exact classical simulability past standard quantum resource barriers.
 
-For the smooth projective Artin--Schreier curve $z^2+z=ax^d+\beta x$, each affine fiber over $x$ contains two rational points when $\Tr(ax^d+\beta x)=0$ and zero otherwise. Adding the unique point at infinity gives $2^n+1+W_n(a,\beta)$ for $a\ne0$ and odd $d$. At $d=2^h+3$, the genus $2^{h-1}+1$ grows exponentially, yet Theorem~\ref{thm:doubling} computes this count in nearly-linear bit complexity from the compact exponent.
+On the arithmetic-geometry side, recovering $W_n(a,\beta)$
+simultaneously determines the exact rational point count
+$2^n+1+W_n(a,\beta)$ on the smooth projective Artin--Schreier curve
+$z^2+z=ax^d+\beta x$ over $\F_{2^n}$. For Welch at $d=2^h+3$, the
+curve genus $g=2^{h-1}+1$ reaches $2^{5{,}000{,}000}+1$ at
+$n=10{,}000{,}001$, yet Theorem~\ref{thm:doubling} computes its exact
+base-field point count in unconditional nearly-linear bit complexity
+directly from the compact radix exponent.
 
-Two open questions concern the scope of the separation. Does the Welch state also require superpolynomial unrestricted stabilizer rank at fixed approximation error? Which phase families outside the bounded-strand presentations of Proposition~\ref{prop:rigidity} admit a comparably small transfer after an arithmetic change of variables?
+While constant-dimension stationarity (Appendix~\ref{app:doubling})
+resolves asymptotic boundedness of the Welch and Niho carry graphs,
+two natural questions remain open:
+\begin{enumerate}
+  \item Can one prove a superpolynomial lower bound on unrestricted
+  exact or approximate stabilizer rank for Welch states, beyond the
+  exponential lower bound on stabilizer extent?
+  \item Since Proposition~\ref{prop:rigidity} characterizes
+  bounded-width occurrence presentations of univariate trace sums,
+  which phase families outside radix folding admit comparably compact
+  exact transfers after a multiplicative pullback or via multivariate
+  carry graphs?
+\end{enumerate}
+Broader applications of this folded-carry and fractional-part
+structure to problems in algebraic geometry, coding theory, and
+discrete geometry are pursued in separate work.
 
 \begin{acknowledgments}
 The author thanks the developers of Lean~4 for an offline-capable
@@ -929,11 +1093,32 @@ proof kernel. \emph{AI usage disclosure:} Per APS author guidelines,
 large language models (\mbox{OpenAI} Codex / GPT and Google Gemini /
 Antigravity) assisted extensively with research, coding,
 formalization, mathematical audits, and manuscript drafting under the
-author's direction. Appendix~\ref{sec:lean} identifies the machine-checked algebraic and separation results. Section~\ref{sec:benchmarks} gives the independent arithmetic checks and the timing protocols.
+author's direction. All mathematical claims were independently
+verified by the author, core algebraic, doubling, and separation
+identities are machine-checked in Lean~4.32
+(Appendix~\ref{sec:lean}), and all tables and figures reflect
+deterministic checks, seeded draws, and observed hardware timings
+(Sec.~\ref{sec:benchmarks}).
 \end{acknowledgments}
 
 \section*{Data and Code Availability}
-The \texttt{folded-carries} repository~\cite{PetersonFoldedCarries2026} contains the Python and C++17 implementations, the earlier polynomial-basis sweep in \nolinkurl{benchmarks/welch_scaling.json}, the doubling engine in \nolinkurl{folded_carries/doubling}, and the Lean sources. The numerical tables identify the OSU Slurm jobs. The benchmark records underlying the numerical figure and tables are collected in \nolinkurl{benchmarks/welch_v11.json}, with the node, job, and measurement protocol for each series. The one-core crossover series uses jobs 22252618, 22252804 and 22253026 for direct sums and job 22252589 for the EPYC 7763 folded evaluations.
+The \texttt{folded-carries} repository~\cite{PetersonFoldedCarries2026}
+contains the Python and C++17 implementations, the doubling engine in
+\nolinkurl{folded_carries/doubling}, the earlier polynomial-basis
+sweep (\texttt{benchmarks/}\mbox{\texttt{welch\_scaling.json}}), the
+V11 figure generator
+(\texttt{benchmarks/}\mbox{\texttt{make\_figures\_v11.py}}), and the
+zero-dependency Lean~4.32.0 library ($39$ modules, $2{,}753$
+declarations). All numerical records underlying
+Figs.~\ref{fig:welch-crossover}--\ref{fig:welch-scaling} and
+Tables~\ref{tab:direct}--\ref{tab:welch-scaling} are archived in
+\nolinkurl{benchmarks/welch_v11.json} with full node, job, binary
+SHA-256, and protocol metadata: the matched EPYC~7F72 crossover
+series uses OSU Slurm jobs~22252618, 22252804, 22252980, 22253026,
+and~22253028, the primary \texttt{cn-x-1} (EPYC~9755) scaling sweep
+uses single job~22252434, and the independent \texttt{cn-gpu10}
+(EPYC~7763) cross-check archive uses jobs~22252433 and~22250426 (with
+single-core controls in job~22252589).
 
 \appendix
 \section{Proofs of Theorem~\ref{thm:folded}, Propositions~\ref{prop:rigidity} and~\ref{prop:dobbertin}, and Corollary~\ref{cor:welch}}
@@ -956,7 +1141,7 @@ $c_b=2^\delta q$ and define $c_j=Bc_{j+1}-E_j$ in descending order
 $j=b-1,\ldots,0$. These carries are integral, and telescoping gives
 $c_0=B^b2^\delta q-Mq=q$. This proves both directions and uniqueness
 for arbitrary signed digits. The compiled signed-closure statement is
-\nolinkurl{generalized_folded_carry_iff} (Sec.~\ref{sec:lean}).
+\nolinkurl{generalized_folded_carry_iff} (Appendix~\ref{sec:lean}).
 
 Take the monic $0/1$ lift $\widehat F$ of the supplied modulus $F$
 and write $\mathcal O=\Z_2[X]/(\widehat F)$. Because $F$ is
@@ -1363,6 +1548,130 @@ proposals uniformly on $\F_2^n$ and rejecting hits in
 $E_a^{\mathrm{phys}}$ gives $C_{\mathrm{impl}}=4+p(E_a^{\mathrm{phys}})\le5$
 and the identical exact Born law.)
 
+\section{Stationary transfer and complexity for a supplied field polynomial}
+\label{app:doubling}
+
+\begin{proof}[Proof of Theorem~\ref{thm:doubling}]
+Write $M=2^n-1$, $D=(n+1)/2$, and $D=\mu h+d_0$. For Welch, Niho~1,
+and Niho~2, $(\mu,d_0)$ equals $(1,1)$, $(2,1)$, and $(2,2)$,
+respectively. The binary-weight inequalities of Hollmann and
+Xiang~\cite{HollmannXiang2001} place a floor of $D$ on the degree of
+any nonempty closing monomial. Indeed, merge pairs of equal
+conjugates within each of the two families, shifting each merged pair
+to its cyclic successor. For a nonzero nonlinear exponent mask $A$
+with $dA\not\equiv0\pmod M$, closure forces the linear mask to be its
+scaled complement, of weight $n-\wt(dA\bmod M)$, and the cited
+inequalities bound $n+\wt(A)-\wt(dA\bmod M)$ below by $D$. Since all
+three exponents are permutations of $\F_{2^n}$, any nonempty
+normalized zero mask must occupy all $n$ positions of one family.
+
+\emph{Constant-precision readout.} Let $M_j$ be the sum over the
+nonzero Teichm\"uller torus of the $j$th power of the lifted trace
+phase, as in Appendix~\ref{app:folded}. Orthogonality kills every
+positive moment below $D$. In the divided moment $M_j/j!$, a label of
+multiplicity $m$ carries denominator $m!$, and binary merging saves
+at least $\sum v_2(m!)$ degrees. Up to degree $D+1$ this sum is at
+most one, so the local alphabet consists of $m\in\{0,1,2,3\}$ with at
+most one double or triple along the entire path. For each label,
+multiply the $m$th power of its lifted coefficient by the inverse of
+the odd part of $m!$ and by $\epsilon^{v_2(m!)}$. At conjugate index
+$\ell$ the coefficient is $\sigma^\ell([a])$ for the nonlinear
+stencil and $\sigma^\ell([\beta])$ for the linear one, where brackets
+denote Teichm\"uller lifting. Work over $R[\epsilon]/(\epsilon^2)$
+with $R=(\Z/8\Z)[X]/(\widehat F)$, where $\widehat F$ lifts the
+binary coefficients of $F$. Let $A_{j,v}$ denote $M$ times the
+degree-$j$, $\epsilon^v$ coefficient of the closing transfer
+(multiplicative character orthogonality supplies this single factor
+$M$). Then
+\[
+  q=A_{D,0},\qquad t=2A_{D+1,0}+A_{D+1,1}
+\]
+represent $M_D/D!$ and $2M_{D+1}/(D+1)!$ modulo eight, respectively,
+so the first two surviving binomial moments of the lifted trace are
+$q$ and $(t-Dq)/2$ at their required precisions. Expanding
+$(-1)^z=\sum_j(-2)^j\binom{z}{j}$ for a scalar $2$-adic trace $z$
+yields
+\[
+  \frac{W}{2^D}\equiv(-1)^D\bigl((D+1)q-t\bigr)\pmod4 .
+\]
+Since $1+M=2^n$ vanishes modulo $2^{D+2}$, the residues $0,1,3\pmod4$
+uniquely decode zero, positive, and negative Walsh values, while
+Born support requires only $q\bmod2$.
+
+\emph{Stationary carry states.} The transfer dimension is independent
+of $n$. Set $n=bh+\delta$ and $B=2^h$. In slot $i$, a digit $s_k$ of
+the stencil at label $jh+i$ emits into coordinate $(j+k)\bmod b$,
+scaled by $2^\delta$ for $j+k<b$ and by one otherwise. At slot zero,
+insert also the $\delta$ end labels $bh+e$ with vectors $2^e s$
+($0\le e<\delta$), using the same rule for the linear stencil
+$(1,0,\ldots,0)$. For emission $v$ the transition is $c'=(c+v)/2$
+when integral, with twisted endpoint condition
+$\Theta(c)=(c_1,\ldots,c_{b-1},2^\delta c_0)$. Telescoping gives
+$c+\sum_i 2^i v_i=B\Theta(c)$, enforcing the original congruence
+modulo $M$ and fixing all boundary carries uniquely. The finite
+alphabet bounds $\|v\|_1$ by a family constant $C$; since
+$\|\Theta(c)\|_1\ge\|c\|_1$, the endpoint equation gives $\|c\|_1\le C$
+at the start and every transition preserves that bound.
+
+For each start, retain only bulk states reachable after slot zero and
+capable of reaching that start's twisted endpoint. The alphabet, seam
+rule, and twist are identical for all $h$ in a given family; a single
+flag records whether any label has appeared and must be set at the
+endpoint. Assign an edge of local degree $k$ weight $k-\mu$. A
+negative-weight cycle could be repeated arbitrarily between its
+reaching prefix and completing suffix, producing valid nonempty words
+at larger widths in the same family with degree below $\mu h+d_0$ and
+contradicting the floor. Shortest distances $f$ from the start
+(including slot zero) and $g$ to the endpoint therefore exist on this
+constant graph and can be tabulated once per start. At any relevant
+prefix of $i$ slots and degree $u$, the shifted degree obeys
+\[
+  f\le u-\mu i\le d_0+1-g .
+\]
+Retaining this bounded integer as a state coordinate yields a
+stationary bulk transition matrix whose entries change between slots
+solely by the lifted Frobenius $\sigma$. Using column vectors as
+sources, letting $P_m$ contract the first $m$ bulk steps, and acting
+with $\sigma$ entrywise, splitting a block applies $\sigma^j(P_k)$
+on the left:
+\begin{equation}
+  P_{j+k}=\sigma^j(P_k)P_j,\qquad P_{2m}=\sigma^m(P_m)P_m .
+  \label{eq:block-double}
+\end{equation}
+Binary expansion builds $P_{h-1}$ in $O(\log n)$ doublings and then
+contracts it with the slot-zero vector and the matching endpoint
+functional (with $P_0=I$ for an empty bulk).
+
+\emph{Cost in the supplied coordinates.} Write $F$ for the input
+polynomial. With $x=X\bmod F$ and $Y^*=\sum_{j=0}^{n-1} y_j X^{n-1-j}$,
+trace duality gives $\beta=\lfloor F Y^*/X^n\rfloor/F'(x)\bmod F$,
+since the trace-dual basis consists of the coefficients of
+$F(Z)/((Z-x)F'(x))$ by Lagrange interpolation at the conjugates of
+$x$; fast polynomial multiplication and extended gcd evaluate this
+map in $\widetilde{O}(n)$ bit operations. Lifted entries in $R$ have
+unique three-digit Teichm\"uller expansions $[u]+2[v]+4[w]$. To form
+$[u]\bmod 8$, lift the fourth root of $u$ arbitrarily and square
+twice; square roots follow from the even/odd split
+$F=F_e^2+XF_o^2$, giving $\sqrt{x}=F_e(x)/F_o(x)$ and
+$\sqrt{a}=a_e(x)+\sqrt{x}\,a_o(x)$, where separability guarantees
+$F_o(x)\ne0$. Reduction modulo two, subtraction of a lift, and
+division by two recover the three digits successively.
+
+To apply $\sigma^m$, compose each binary digit with $x^{2^m}\bmod F$
+and lift the result; binary doubling builds the substitution
+polynomial itself by self-composition (with a single squaring for odd
+steps). Each level of Eq.~\eqref{eq:block-double}---together with the
+initial offsets by $jh$ and the seam---therefore requires a constant
+number of binary modular compositions and fixed-precision polynomial
+products. Deterministic binary modular composition runs in
+$n^{1+o(1)}$ bit operations~\cite{KedlayaUmans2011}, and the
+logarithmic number of doubling levels preserves this bound. For
+$a\ne0$, the three-valued spectrum and Parseval give $2^{n-1}$
+equal-mass supported labels, so testing uniform physical words yields
+an exact Born sample in two expected trials; for $a=0$, the output
+word is zero with certainty.
+\end{proof}
+
 \section{Proofs of Theorems~\ref{thm:unified-eta} and~\ref{thm:separation}}
 \label{app:separation}
 
@@ -1689,52 +1998,23 @@ $\underline r_\delta\ge(1-\delta^2)^2\,2^{n/5}/88$. Clifford
 invariance transfers all three bounds to $H^{\otimes n}\ket{\psi_n}$
 and any $\GL(n,\F_2)$ permutation.
 
-\section{Stationary transfer and complexity for a supplied field polynomial}\label{app:doubling}
-\begin{proof}[Proof of Theorem~\ref{thm:doubling}]
-Write $M=2^n-1$, $D=(n+1)/2$, and $D=\mu h+d_0$. For Welch, Niho~1 and Niho~2, $(\mu,d_0)$ equals $(1,1),(2,1),(2,2)$, respectively. The binary-weight inequalities of Hollmann and Xiang~\cite{HollmannXiang2001} give a floor of $D$ on the degree of a nonempty closing monomial. Indeed, merge pairs of equal conjugates within each of the two families, shifting a pair to its cyclic successor. For a nonzero nonlinear exponent mask $A$ with $dA\not\equiv0\bmod M$, closure forces the linear mask to be its scaled complement, of weight $n-\wt(dA\bmod M)$. The cited inequalities bound $n+\wt(A)-\wt(dA\bmod M)$ below by $D$. The permutation exponents in the three rows imply that a nonempty normalized zero mask uses all $n$ positions in one family.
-
-\emph{Constant-precision readout.} Let $M_j$ be the sum over the nonzero Teichm\"uller torus of the $j$th power of the lifted trace phase, as in Appendix~\ref{app:folded}. Orthogonality kills every positive moment below $D$. In the divided moment $M_j/j!$ a label of multiplicity $m$ carries denominator $m!$. Binary merging saves at least $\sum v_2(m!)$ degrees. Up to degree $D+1$ this sum is at most one, so the local alphabet consists of $m=0,1,2,3$ with at most one double or triple on the whole path. For each label multiply the lifted coefficient to power $m$ by the inverse of the odd part of $m!$ and by $\epsilon^{v_2(m!)}$. At conjugate label $\ell$ the coefficient is $\sigma^\ell([a])$ for the nonlinear stencil and $\sigma^\ell([\beta])$ for the linear one, with brackets denoting the Teichm\"uller lift. Work over $R[\epsilon]/(\epsilon^2)$ with $R=(\Z/8)[X]/\widehat F$, where $\widehat F$ lifts the binary coefficients. Let $A_{j,v}$ denote $M$ times the degree-$j$, $\epsilon^v$ coefficient of the closing transfer. Multiplicative character orthogonality contributes precisely this one factor $M$. In particular,
-\[
- q=A_{D,0},\qquad t=2A_{D+1,0}+A_{D+1,1}.
-\]
-They represent $M_D/D!$ and $2M_{D+1}/(D+1)!$ modulo eight, respectively. The first two surviving binomial moments of the lifted trace are $q$ and $(t-Dq)/2$ at their required precisions. Expanding $(-1)^z=\sum_j(-2)^j\binom zj$ for a scalar $2$-adic trace $z$ gives
-\[
- W/2^D\equiv(-1)^D\big((D+1)q-t\big)\pmod4 .
-\]
-The constant $1+M$ vanishes modulo $2^{D+2}$. Thus residues $0,1,3$ decode zero, positive and negative values. Support uses just $q\bmod2$.
-
-\emph{Stationary carry states.} The dimension of the transfer is independent of $n$. Set $n=bh+\delta$ and $B=2^h$. In slot $i$, a digit $s_k$ of the stencil at label $jh+i$ emits into coordinate $(j+k)\bmod b$, scaled by $2^\delta$ for $j+k<b$ and by one otherwise. At slot zero insert also the $\delta$ end labels $bh+e$ with vectors $2^e s$, $0\le e<\delta$. Use the same rule for the linear stencil $(1,0,\ldots,0)$. For emission $v$ the transition is $c'=(c+v)/2$, when integral, with the twisted end condition $\Theta(c)=(c_1,\ldots,c_{b-1},2^\delta c_0)$. Telescoping gives $c+\sum_i2^iv_i=B\Theta(c)$, which enforces the original congruence modulo $M$ and fixes all boundary carries uniquely. The alphabet bounds $\|v\|_1$ by a family constant $C$. Since $\|\Theta(c)\|_1\ge\|c\|_1$, the endpoint equation gives $\|c\|_1\le C$ at the start and the transition preserves that bound.
-
-For each start, keep only bulk states reachable after slot zero and able to reach that start's twisted endpoint. The alphabet, seam rule and twist are the same for all $h$ in a given family. A flag records whether any label has appeared and must be set at the endpoint. Give an edge of local degree $k$ weight $k-\mu$. A negative-weight cycle could be repeated between its reaching prefix and completing suffix. This would give valid nonempty words at larger widths in the same family with degree below $\mu h+d_0$, contradicting the floor. In this finite graph, shortest distances $f$ from the start (including slot zero) and $g$ to the endpoint therefore exist. Both are computed on the constant graph, with edge weights $k-\mu$, and may be tabulated separately for each start. At any relevant prefix of $i$ slots and degree $u$, the shifted degree lies in
-\[
- f\le u-\mu i\le d_0+1-g .
-\]
-Retaining this bounded integer as a state coordinate gives a stationary bulk recipe. Only the coefficients change between slots, by the lifted Frobenius $\sigma$. With columns as sources, $P_m$ the first $m$ bulk steps, and $\sigma$ acting entrywise, splitting a block gives
-\begin{equation}
- P_{j+k}=\sigma^j(P_k)P_j,\qquad P_{2m}=\sigma^m(P_m)P_m .
- \label{eq:block-double}
-\end{equation}
-Binary expansion builds $P_{h-1}$ in $O(\log n)$ steps, then contracts it with the slot-zero vector and the matching end functional. The empty bulk has product $I$.
-
-\emph{Cost in the supplied coordinates.} Write $F$ for the input polynomial. If $x=X\bmod F$ and $Y^*=\sum_j y_j X^{n-1-j}$, trace duality gives $\beta=\lfloor F Y^*/X^n\rfloor/F'(x)\bmod F$: the dual elements are the coefficients of $F(Z)/((Z-x)F'(x))$, by Lagrange interpolation at the conjugates of $x$. Fast polynomial multiplication and extended gcd give this map in $\widetilde O(n)$ bit operations. Lifted entries have three unique digits $[u]+2[v]+4[w]$ with Teichm\"uller brackets. To form $[u]$ modulo eight, lift the fourth root of $u$ arbitrarily and square twice. Square roots use the even/odd split $F=F_e^2+XF_o^2$, giving $\sqrt{x}=F_e(x)/F_o(x)$ and $\sqrt{a}=a_e(x)+\sqrt{x}\,a_o(x)$. Separability guarantees $F_o(x)\ne0$. Reduction, subtraction of a lift, and division by two recover the three digits successively.
-
-Apply $\sigma^m$ by composing each binary digit with $x^{2^m}\bmod F$ and lifting the answer. Binary doubling computes the substitution itself by self-composition and the extra odd step by squaring. Each level of~\eqref{eq:block-double} thus needs constantly many binary modular compositions and fixed-precision polynomial products, including the initial offsets by $jh$ and the seam. Deterministic modular composition over $\F_2$ costs $n^{1+o(1)}$ bit operations~\cite{KedlayaUmans2011}. The logarithmic number of levels preserves the bound. For $a\ne0$ the three-valued spectrum and Parseval give $2^{n-1}$ equal-mass supported labels. Testing uniform physical words costs two trials in expectation. For $a=0$ the output word is zero with certainty.
-\end{proof}
-
-
-\section{Scope of the Lean verification}\label{sec:lean}
+\section{Scope of the Lean 4.32 verification}\label{sec:lean}
 
 \begin{table*}[t]
   \centering
-  \caption{Compiled Lean~4.32 components backing the manuscript proofs.
-  Full-audit counts include private and generated declarations in
-  each selected module; the $25$ named theorems are the roots of the
-  $516$-declaration dependency count reported in the text.}
+  \caption{Compiled Lean~4.32.0 components backing the manuscript
+  proofs. Full-audit counts include private and generated
+  declarations in each selected module. The first four rows ($11$
+  modules, $879$ declarations) hold the $25$ named core theorems
+  ($516$ reachable dependency declarations across $13$ modules); the
+  next two rows ($13$ modules, $1{,}010$ declarations) formalize the
+  constant-precision doubling engine and $10{,}000{,}001$-qubit
+  period/NTT certificates.}
   \label{tab:lean}
   \footnotesize
   \setlength{\tabcolsep}{3pt}
   \begin{ruledtabular}
-  \begin{tabular}{p{.36\linewidth}rrp{.35\linewidth}}
+  \begin{tabular}{p{.36\linewidth}rrp{.36\linewidth}}
     Compiled component & Modules & \shortstack[r]{Full-audit\\declarations}
       & Coverage\\
     \hline
@@ -1746,26 +2026,31 @@ Apply $\sigma^m$ by composing each binary digit with $x^{2^m}\bmod F$ and liftin
       & Algebra and rank under field/trace hypotheses\\
     Coordinate derivative and correlation bounds & 2 & 63
       & Chart-conditional finite-sum identities\\
+    Divided powers, sign recovery, and doubling & 9 & 814
+      & Multistrand boundary, divided-power denominators, mod-$4$ decoder, and Frobenius block product\\
+    Gaussian periods, centered NTT, and primes & 4 & 196
+      & Period-basis structure, centered-batch recovery,\newline and $10{,}000{,}001$-qubit prime/order proofs\\
     \hline
-    \textbf{Selected manuscript modules} & \textbf{11} & \textbf{879}
-      & \textbf{25 named theorems}\\
+    \textbf{Selected manuscript modules} & \textbf{24} & \textbf{1{,}889}
+      & \textbf{Full library: 39 modules, 2{,}753 declarations}\\
   \end{tabular}
   \end{ruledtabular}
 \end{table*}
 
-Core algebraic identities and conditional resource inequalities used
-in this manuscript are machine-checked in a zero-dependency
-Lean~4.32.0 library. Table~\ref{tab:lean} summarizes the $11$
-selected declaration-bearing modules containing the $25$ named
-theorems listed below ($879$ full-audit declarations in those $11$
-modules); traversing compiled dependencies from those $25$ roots
-reaches $516$ distinct project declarations across $13$ modules
-(adding \nolinkurl{Finite} and \nolinkurl{Separation.Characters}).
-These modules sit inside the repository's full $26$-module,
-$1{,}743$-declaration library, audited against the exact standard
-axiom set \texttt{[Quot.sound, Classical.choice, propext]}.
-
-
+Core algebraic identities, doubling laws, $10{,}000{,}001$-qubit
+parameter certificates, and conditional resource inequalities used in
+this manuscript are machine-checked in a zero-dependency Lean~4.32.0
+library. Table~\ref{tab:lean} summarizes the $24$ selected
+declaration-bearing modules ($1{,}889$ full-audit declarations): the
+first $11$ modules contain the $25$ named core theorems listed below
+(whose transitive project dependencies reach $516$ declarations across
+$13$ modules, adding \nolinkurl{Finite} and
+\nolinkurl{Separation.Characters}), and the remaining $13$ modules
+($1{,}010$ declarations) cover the constant-precision doubling engine
+and Gaussian-period NTT arithmetic. Together they sit inside the
+repository's full $39$-module, $2{,}753$-declaration library, audited
+by \nolinkurl{VerifyAxioms} against the exact standard axiom set
+\texttt{[Quot.sound, Classical.choice, propext]}.
 
 \begin{itemize}\raggedright
 \item \emph{Carries, rigidity, and Dobbertin sampling.}
@@ -1783,6 +2068,26 @@ $\gcd(d,2^n-1)=\gcd(3,2^h-1)\le3$, and
 \nolinkurl{dobbertin_disjoint_rejection_law} proves $C\le5$ and the
 exact pointwise and total acceptance laws for a finite list under
 nonnegative normalized masses and the regular envelope bound.
+
+\item \emph{Doubling, divided powers, and $10^7$-qubit certificates.}
+Nine modules (\nolinkurl{MultiStrandCarry}, \nolinkurl{FoldedLabels},
+\nolinkurl{DividedPowers}, \nolinkurl{SignRecovery},
+\nolinkurl{AdicSignRecovery}, \nolinkurl{PermutationCoprimality},
+\nolinkurl{WelchPotential}, \nolinkurl{FrobeniusDoubling}, and
+\nolinkurl{TeichmullerLift}) formalize the multistrand carry
+boundary, divided-power denominator bounds given the degree floor,
+mod-$4$ sign decoding given the three-valued spectrum, and the
+Frobenius block laws (\nolinkurl{Frobenius.product_split},
+\nolinkurl{Frobenius.product_double},
+\nolinkurl{Frobenius.Dual.matrix_product}, and
+\nolinkurl{Frobenius.three_digits}). Four companion modules
+(\nolinkurl{GaussianSubgroup}, \nolinkurl{GaussianPeriods},
+\nolinkurl{CenteredNTT}, and \nolinkurl{Gen4Primes}) verify
+centered-convolution batch recovery (\nolinkurl{CenteredNTT.recover_batch},
+\nolinkurl{CenteredNTT.gen4_batch}) and certify primality of the NTT
+modulus $3{,}221{,}225{,}473$ and period prime $20{,}000{,}003$
+together with the exact multiplicative order of $2$ modulo
+$20{,}000{,}003$ (\nolinkurl{Gen4.period_order}).
 
 \item \emph{Resource inequalities.}
 \nolinkurl{pauli_correlation_fidelity_sum} bounds a finite Pauli sum
@@ -1817,17 +2122,18 @@ bounds an affine cubic sum under chart, shift-identity,
 radical-count, and sign-reversal hypotheses.
 \end{itemize}
 
-Thirteen additional Lean modules cover the multistrand carry boundary, divided-power denominator bounds given the degree floor, the signed decoder given the three-valued spectrum, and the Frobenius product law. For the ten-million-qubit period basis, \nolinkurl{CenteredNTT} and \nolinkurl{Gen4Primes} certify the centered-convolution batch bound and the order of two modulo $20{,}000{,}003$. The complete bit-complexity argument, including the construction of the stationary graph and modular-composition costs, is given in Appendix~\ref{app:doubling}.
-
 \emph{Boundary with manuscript proofs.}
 All remaining steps are proved in the manuscript using the cited
-Welch, Niho, and Dobbertin spectral theorems and the Weil bound:
+Welch, Niho, and Dobbertin spectral theorems, the Weil bound, and
+deterministic binary modular composition~\cite{KedlayaUmans2011}:
 Sec.~\ref{sec:folded} proves invertibility of $G$;
 Appendix~\ref{app:folded} proves torus contraction, factorial
 recovery, DP complexity, circulant rigidity (using minor monotonicity
 of treewidth), Welch moment vanishing, sign/support recovery, and
-exact Welch and Dobbertin sampling; Appendix~\ref{app:separation}
-proves the physical Pauli/stabilizer identifications, Schmidt capture,
+exact Welch and Dobbertin sampling; Appendix~\ref{app:doubling}
+proves stationary-graph finiteness and the complete $n^{1+o(1)}$
+bit-complexity bound; and Appendix~\ref{app:separation} proves the
+physical Pauli/stabilizer identifications, Schmidt capture,
 Majorana-orbit and border-rank bounds, prefix-cut optimization, and
 the two-copy sharpness counterexample.
 

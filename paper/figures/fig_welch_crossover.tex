@@ -1,0 +1,58 @@
+% Figure 2: Matched single-core AMD EPYC 7F72 direct-summation crossover (n = 11..51).
+\begin{tikzpicture}
+  \begin{semilogyaxis}[
+    width=\columnwidth,
+    height=5.8cm,
+    xmin=10, xmax=53.8,
+    xtick={11,19,27,35,43,51},
+    ymin=1e-5, ymax=2.5e6,
+    ytick={1e-5,1e-3,1e-1,1e1,1e3,1e5},
+    grid=both,
+    major grid style={black!12},
+    minor grid style={black!5},
+    label style={font=\small},
+    tick label style={font=\scriptsize},
+    legend pos=north west,
+    legend style={
+      font=\scriptsize,
+      fill=white,
+      fill opacity=0.94,
+      draw=black!25,
+      inner sep=2.5pt,
+      cells={anchor=west}
+    },
+    xlabel={Qubits $n$},
+    ylabel={Wall-clock time (s)}
+  ]
+    \draw[black!40,densely dotted] (axis cs:29,1e-5) -- (axis cs:29,2.5e6);
+    \draw[black!40,densely dotted] (axis cs:33,1e-5) -- (axis cs:33,2.5e6);
+    \node[anchor=south east,font=\tiny,text=black!70,inner sep=1.5pt]
+      at (axis cs:28.6,1.6e-5) {Warm: $29$};
+    \node[anchor=south west,font=\tiny,text=black!70,inner sep=1.5pt]
+      at (axis cs:33.4,1.6e-5) {Cold: $33$};
+
+    \addplot[apscrimson,very thick,mark=square*,mark size=1.5pt]
+      table[x=n,y=direct_s] {figures/welch_v11_direct.dat};
+    \addlegendentry{Direct sum ($2^n$ terms)}
+    \addplot[apsnavy,very thick,mark=triangle*,mark size=1.75pt]
+      table[x=n,y=folded_cold_s] {figures/welch_v11_direct.dat};
+    \addlegendentry{Folded first call (incl.\ setup)}
+    \addplot[apsteal,very thick,mark=diamond*,mark size=1.75pt]
+      table[x=n,y=folded_warm_s] {figures/welch_v11_direct.dat};
+    \addlegendentry{Folded warm (p50, 5 labels)}
+
+    % Offset speedup bracket at n = 51 so it never crosses the cold-call marker
+    \draw[thin,black!55] (axis cs:51.5,149454.28) -- (axis cs:52.4,149454.28);
+    \draw[thin,black!55] (axis cs:51.5,0.00989) -- (axis cs:52.4,0.00989);
+    \draw[<->,>=stealth,thin,black!65] (axis cs:52.1,0.00989) -- (axis cs:52.1,149454.28);
+    \node[anchor=east,font=\scriptsize,text=black!80,fill=white,fill opacity=0.9,text opacity=1,inner sep=1.5pt]
+      at (axis cs:51.5,40) {$1.5{\times}10^7{\times}$};
+
+    \node[anchor=east,font=\scriptsize,text=apscrimson,inner sep=1.5pt]
+      at (axis cs:49.3,2.2e5) {$41.5\text{ h}$};
+    \node[anchor=south east,font=\scriptsize,text=apsnavy,inner sep=1.5pt]
+      at (axis cs:50.2,0.45) {$0.19\text{ s}$};
+    \node[anchor=north east,font=\scriptsize,text=apsteal,inner sep=1.5pt]
+      at (axis cs:50.2,0.0048) {$9.9\text{ ms}$};
+  \end{semilogyaxis}
+\end{tikzpicture}
