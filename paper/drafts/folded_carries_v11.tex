@@ -156,21 +156,26 @@ exact signed values at special inputs such as
 $W_n(1,1)=\bigl(\frac{2}{n}\bigr)2^{h+1}$~\cite{GologluPott2008}, and
 the normalized binary Gauss-unit congruence of
 Ref.~\cite{GologluMcGuireMoloney2011} (Eq.~(8)) retains mod-$4$ sign
-information in the two lowest Welch weight layers. For the Dobbertin
-power function~\cite{Dobbertin2001}, K\"olsch recently determined the
-Walsh spectrum and pointwise elliptic-curve
-formulas~\cite{Kolsch2026Dobbertin}; our $b=5$ carry engine gives a
-uniform carry evaluation route and isolating the exceptional
-frequencies yields exact Born sampling in at most five expected
-proposals. Structurally, Budaghyan \emph{et al.}\ showed that for
-$h>3$ the Welch exponent cannot be written as a ratio of two quadratic
+information in the two lowest Welch weight layers. Structurally, Budaghyan \emph{et al.}\ showed that for $h>3$ the
+Welch exponent cannot be written as a ratio of two quadratic
 exponents, while observing that although the Walsh spectra of the
 Kasami, Niho, and Welch functions are known, the precise values of
 their Walsh transforms remained unknown with rare
-exceptions~\cite{BudaghyanEtAl2022}. To our knowledge, no earlier
-publication gives a deterministic polynomial-time algorithm for the
-exact signed Welch value or support predicate at arbitrary supplied
-$(a,\beta)$.
+exceptions~\cite{BudaghyanEtAl2022} (and the Dobbertin Walsh spectrum
+itself was still open in 2022). In a recent preprint on the Dobbertin
+power function~\cite{Dobbertin2001}, K\"olsch determines its Walsh
+spectrum via elliptic curves over $\F_{2^h}$~\cite{Kolsch2026Dobbertin};
+our $b=5$ carry engine gives an unconditional $\poly(n)$ evaluation
+route and, assuming that regular spectral bound, isolating the
+exceptional frequencies yields exact Born sampling in at most five
+expected proposals. Together with the classical quadratic and
+genus-$1$ reductions for Gold, Kasami, and Inverse
+(Table~\ref{tab:families}), this completes exact pointwise evaluation
+across all six classical infinite APN power families and all seven
+classical three-valued binary power families. To our knowledge, no
+earlier publication gives a deterministic polynomial-time algorithm
+for the exact signed Welch value or support predicate at arbitrary
+supplied $(a,\beta)$.
 
 \begin{table}[t]
   \centering
@@ -429,9 +434,11 @@ Frobenius position is invisible to pairwise offsets.
 Proposition~\ref{prop:rigidity} explains why Welch ($b=2$), Niho
 ($b=4$), and Dobbertin ($b=5$) fold onto fixed strand counts, whereas
 $\sqrt n$-scale offsets such as Kasami at $k=\lfloor\sqrt n\rfloor$
-have $R(k)=k$ in their native presentation (while at odd $n$, where
-$\gcd(2^k+1,2^n-1)=1$, the multiplicative pullback $x=u^{2^k+1}$
-reduces Kasami to a quadratic sum~\cite{BudaghyanEtAl2022}).
+have $R(k)=k$ in their native presentation (whereas the
+multiplicative pullback $x=\omega^r u^{2^k+1}$ reduces Kasami to one
+quadratic sum at odd $n$ and the average of three quadratic sums
+across cube cosets at even $n$ with
+$\gcd(k,n)=1$~\cite{BudaghyanEtAl2022}).
 
 \subsection{Welch moment collapse and 1-bit support}
 
@@ -563,49 +570,86 @@ convolution; $O(\log n)$ doubling levels with fast convolution then
 reduce the total bit work to $O(n\log^2 n\log\log n)$ at fixed $t$.
 Section~\ref{sec:benchmarks} benchmarks this specialization for Welch.
 
-\subsection{Applications beyond Welch: Niho and Dobbertin}
+\subsection{Applications beyond Welch and the classical power landscape}
 
-Theorem~\ref{thm:folded} applies uniformly to four classical power
-families whose exponents have constant-width radix stencils, while
+Table~\ref{tab:families} places folded cyclic carries across the full
+classical landscape: all six known infinite APN monomial families
+over $\F_{2^n}$ (Gold, Kasami, Inverse, Welch, Niho, and Dobbertin)
+together with the two even-dimension three-valued Cusick--Dobbertin
+families~\cite{CusickDobbertin1996} that complete the classical
+seven-family list of three-valued binary $m$-sequence
+cross-correlation exponents. Among the six APN families, Gold is
+quadratic (Clifford), Kasami pulls back via $x=\omega^r u^{2^k+1}$ to
+one (odd $n$) or three (even $n$, $\gcd(k,n)=1$) quadratic sums, and
+Inverse ($d=2^n-2$) evaluates to the shifted binary Kloosterman sum
+$W_n(a,\beta)=1+K_n(a\beta)$---a genus-$1$ elliptic-curve point count
+computable in classical $\poly(n)$ time~\cite{LachaudWolfmann1990,Schoof1985}
+with $4\mid W_n$ and $|W_n|\le 2\sqrt{2^n}+1$, giving exact rejection
+sampling in at most $4.5$ ($4+o(1)$) expected proposals for all
+$n\ge3$. Welch, Niho, and Dobbertin are precisely the remaining
+high-genus APN monomial families, and all three---together with both
+Cusick--Dobbertin families ($n\equiv2\pmod4$, $n\ge6$, three-valued
+spectrum $\{0,\pm2^{(n+2)/2}\}$~\cite{CusickDobbertin1996}, hence
+exact Born sampling in four expected proposals by Parseval)---fold
+onto bounded radix strands under Theorem~\ref{thm:folded}.
+
 Theorem~\ref{thm:doubling} upgrades the three three-valued AB
-families to unconditional $n^{1+o(1)}$ bit complexity
-(Table~\ref{tab:families}). Unlike Welch ($h\ge2$)---whose binary
-weight three makes $(-1)^{\Tr(ax^d)}$ a native cubic IQP circuit of
-$Z$, $\mathrm{CZ}$, and $\mathrm{CCZ}$ gates---the Niho and Dobbertin
-exponents have linear binary weight $\wt(d)=\Theta(n)$ and enter as
-polynomial-size reversible phase-oracle circuits; our simultaneous
-triple resource separation (Theorem~\ref{thm:separation}) is proved
-specifically for Welch. Both Niho families ($a\ne0$, $h\ge1$) have
-three-valued AB Walsh spectra
+families (Welch, Niho~1, and Niho~2) to unconditional $n^{1+o(1)}$
+bit complexity. Unlike Welch ($h\ge2$) and Cusick--Dobbertin---whose
+binary weight three makes $(-1)^{\Tr(ax^d)}$ a native cubic IQP
+circuit of $Z$, $\mathrm{CZ}$, and $\mathrm{CCZ}$ gates---the Niho
+and Dobbertin exponents have linear binary weight $\wt(d)=\Theta(n)$
+and enter as polynomial-size reversible phase-oracle circuits; our
+simultaneous triple resource separation (Theorem~\ref{thm:separation})
+is proved specifically for Welch. Both Niho families ($a\ne0$,
+$h\ge1$) have three-valued AB Walsh spectra
 $\{0,\pm2^{(n+1)/2}\}$~\cite{HollmannXiang2001}, so exact evaluation
 immediately gives uniform Born sampling in two expected proposals.
 
-\begin{table}[t]
+\begin{table*}[t]
   \centering
-  \caption{Classical power families $d=\operatorname{radix}_{2^h}(s)$
-  handled by Theorems~\ref{thm:folded} and~\ref{thm:doubling}
-  ($B=2^h$, $a\in\F_{2^n}^{\times}$), with bit complexity and exact
-  Born sampling proposal expectations ($h\ge2$ for Welch; $h\ge1$ for
-  Niho~1, Niho~2, and Dobbertin).}
+  \caption{Complete landscape of exact pointwise Walsh evaluation and
+  Born sampling across all six classical infinite APN monomial
+  families over $\F_{2^n}$ ($a\in\F_{2^n}^{\times}$) and the two
+  even-dimension three-valued Cusick--Dobbertin families. Top block:
+  high-genus families handled by folded cyclic carries in this paper
+  ($d=\operatorname{radix}_{2^h}(s)$ with $B=2^h$;
+  Theorems~\ref{thm:folded} and~\ref{thm:doubling},
+  Proposition~\ref{prop:dobbertin}). Bottom block: the remaining three
+  classical APN monomial families outside native radix folding, whose
+  pointwise evaluation reduces classically to quadratic forms or
+  genus-$1$ elliptic curves. $^\dagger$Dobbertin pointwise evaluation
+  is unconditional via Theorem~\ref{thm:folded}; its $\le5$-proposal
+  sampling bound (Proposition~\ref{prop:dobbertin}) assumes the
+  regular spectral bound $|W_n(c,1)|\le2\sqrt{2^n}$ from K\"olsch's
+  recent preprint~\cite{Kolsch2026Dobbertin}.}
   \label{tab:families}
   \footnotesize
-  \setlength{\tabcolsep}{1.2pt}
   \begin{ruledtabular}
-  \begin{tabular}{lccccc}
-    Family & $n$ & $(b,\delta)$ & Stencil $s$ & Cost & $\mathbb{E}[\text{prop.}]$\\
+  \begin{tabular}{llllll}
+    Family & Width $n$ & Exponent / $(b,\delta)$ stencil & Evaluation method & Bit complexity & $\mathbb{E}[\text{prop.}]$\\
     \hline
-    Welch & $2h+1$ & $(2,1)$ & $(3,1)$ & $n^{1+o(1)}$ & $2$ (1-bit)\\
-    Niho~1~\cite{HollmannXiang2001} & $4h+1$ & $(4,1)$ & $(-1,1,1,0)$ & $n^{1+o(1)}$ & $2$ (AB)\\
-    Niho~2~\cite{HollmannXiang2001} & $4h+3$ & $(4,3)$ & $(-1,0,2,4)$ & $n^{1+o(1)}$ & $2$ (AB)\\
-    Dobbertin~\cite{Dobbertin2001,Kolsch2026Dobbertin} & $5h$ & $(5,0)$ & $(-1,1,1,1,1)$ & $\poly(n)$ & $\le5$\\
+    \multicolumn{6}{l}{\emph{Folded cyclic-carry families (this paper)}}\\
+    Welch~\cite{CanteautCharpinDobbertin2000} & $2h+1$ ($h\ge2$) & $(2,1)$: $(3,1)$ & Doubling (Thm.~\ref{thm:doubling}) & $n^{1+o(1)}$ & $2$ (1-bit)\\
+    Niho~1~\cite{HollmannXiang2001} & $4h+1$ ($h\ge1$) & $(4,1)$: $(-1,1,1,0)$ & Doubling (Thm.~\ref{thm:doubling}) & $n^{1+o(1)}$ & $2$ (AB)\\
+    Niho~2~\cite{HollmannXiang2001} & $4h+3$ ($h\ge1$) & $(4,3)$: $(-1,0,2,4)$ & Doubling (Thm.~\ref{thm:doubling}) & $n^{1+o(1)}$ & $2$ (AB)\\
+    Dobbertin~\cite{Dobbertin2001,Kolsch2026Dobbertin} & $5h$ ($h\ge1$) & $(5,0)$: $(-1,1,1,1,1)$ & Folded DP (Thm.~\ref{thm:folded}) & $\poly(n)$ & $\le5^\dagger$\\
+    Cusick--Dobbertin~1~\cite{CusickDobbertin1996} & $2h$ ($h\ge3$ odd) & $(2,0)$: $(3,2)$ & Folded DP (Thm.~\ref{thm:folded}) & $\poly(n)$ & $4$\\
+    Cusick--Dobbertin~2~\cite{CusickDobbertin1996} & $4h+2$ ($h\ge1$) & $(4,2)$: $(1,2,2,0)$ & Folded DP (Thm.~\ref{thm:folded}) & $\poly(n)$ & $4$\\
+    \hline
+    \multicolumn{6}{l}{\emph{Remaining classical APN monomial families (outside native radix folding)}}\\
+    Gold~\cite{Carlet2021} & any ($\gcd(k,n)=1$) & $2^k+1$ (degree $2$) & Quadratic / Clifford & $\poly(n)$ (classical) & Direct\\
+    Kasami~\cite{Carlet2021,BudaghyanEtAl2022} & any ($\gcd(k,n)=1$) & $2^{2k}-2^k+1$ & Pullback ($1$ or $3$ quad.) & $\poly(n)$ (classical) & $1,2,4$\\
+    Inverse~\cite{LachaudWolfmann1990,Schoof1985} & odd ($n\ge3$) & $2^n-2$ ($x^{-1}$, $g=1$) & Elliptic curve / Kloosterman & $\poly(n)$ (classical) & $\le4.5$ ($4{+}o(1)$)\\
   \end{tabular}
   \end{ruledtabular}
-\end{table}
+\end{table*}
 
 The Dobbertin exponent $d=q^4+q^3+q^2+q-1$ on $n=5h$ ($q=2^h$,
 $N=2^n$)~\cite{Dobbertin2001} tests exact sampling beyond flat
-three-valued spectra. K\"olsch~\cite{Kolsch2026Dobbertin} determined
-its Walsh spectrum via elliptic curves over $\F_q$: normalizing
+three-valued spectra. In a recent preprint,
+K\"olsch~\cite{Kolsch2026Dobbertin} determines its Walsh spectrum via
+elliptic curves over $\F_q$: normalizing
 $\beta\ne0$ via $W_n(a,\beta)=W_n(a\beta^{-d},1)$ yields the regular
 Hasse bound $|W_n(c,1)|\le2\sqrt N$ for $c\ne0,1$, whereas the peak
 $W_n(1,1)=(-1)^{h+1}q^2(q+1)$ forces any admissible uniform rejection
@@ -871,18 +915,6 @@ magnitude and sign at a supported output across both signs
 (exhaustive small-width Walsh transforms verify zero outputs as well).
 Every instance through $n=51$ agreed bit for bit.
 
-\begin{figure}[!t]
-  \centering
-  \input{figures/fig_welch_crossover.tex}
-  \caption{Matched single-core AMD EPYC~7F72 direct summation of all
-  $2^n$ field elements versus folded first-call (including setup) and
-  warm post-setup (median of five fresh labels) signed evaluations
-  across every odd width $n=11,\ldots,51$. Vertical dotted guides mark
-  the warm ($n=29$) and cold ($n=33$) crossovers, and the bracket
-  highlights the $1.5\times10^7\times$ warm speedup at $n=51$.}
-  \label{fig:welch-crossover}
-\end{figure}
-
 Figure~\ref{fig:welch-crossover} compares direct summation against
 the folded doubling evaluator on matched EPYC~7F72 hardware across
 all $21$ widths. Warm folded queries overtake exhaustive summation at
@@ -903,6 +935,20 @@ folded evaluator completed its first call in $0.194\,\mathrm{s}$
 $9.89\,\mathrm{ms}$ median ($1.51\times10^7\times$ faster). The drop
 in folded time between $n=49$ and $n=51$ reflects the Gaussian period
 type ($t=4$, $p=197$ at $n=49$ versus $t=2$, $p=103$ at $n=51$).
+
+\begin{figure}[t]
+  \centering
+  \input{figures/fig_welch_crossover.tex}
+  \caption{Matched single-core AMD EPYC~7F72 direct summation of all
+  $2^n$ field elements versus folded first-call (including setup) and
+  warm post-setup (median of five fresh labels) signed evaluations
+  across every odd width $n=11,\ldots,51$. Vertical dotted guides mark
+  the warm ($n=29$) and cold ($n=33$) crossovers, and the bracket
+  highlights the $1.5\times10^7\times$ warm speedup at $n=51$.}
+  \label{fig:welch-crossover}
+\end{figure}
+
+\subsection{Nearly-linear evaluation and exact Born sampling at scale}
 
 \begin{table}[!tbp]
 \centering
@@ -931,56 +977,56 @@ $n$ & Direct (s) & Cold (s) & Warm (ms) & Speedup & Exact $W$\\ \hline
 \end{ruledtabular}
 \end{table}
 
-\subsection{Nearly-linear evaluation and exact Born sampling at scale}
-
-\begin{figure*}[!t]
+\begin{figure*}[tbp]
   \centering
   \input{figures/fig_welch_scaling_v11.tex}
-  \caption{Unified single-node Welch scaling on AMD EPYC~9755 CPU
-  cores (\texttt{cn-x-1}, job~22252434) plotted on a common vertical
-  log scale across $1$, $16$, and $64$ threads: (a) exact signed
-  amplitude evaluation and (b) exact Born sampling. Solid lines join
-  type-$2$ period bases ($t=2$); open markers show higher-period
-  companions ($t=6,36$); dashed lines indicate linear $\propto n$
-  slope guides. Through $n=100{,}001$ each point is a fresh signed
-  median ($5$ labels) or Born median ($21$ draws); at
-  $n=1{,}000{,}001$ and $10{,}000{,}001$ each point is one observed
-  evaluation or draw (Table~\ref{tab:welch-scaling}).}
+  \caption{Fixed-period ($t=2$, $p=2n+1$) single-node Welch scaling on
+  AMD EPYC~9755 CPU cores (\texttt{cn-x-1}, job~22252434) plotted on a
+  common vertical log scale across $1$, $16$, and $64$ threads:
+  (a) exact signed amplitude evaluation and (b) exact Born sampling.
+  Dashed lines indicate linear $\propto n$ slope guides. Through
+  $n=100{,}001$ each point is a fresh signed median ($5$ labels) or
+  Born median ($21$ draws); at $n=1{,}000{,}001$ and $10{,}000{,}001$
+  each point is one observed evaluation or draw (higher-period
+  $t=6,36$ companions appear in the bottom block of
+  Table~\ref{tab:welch-scaling}).}
   \label{fig:welch-scaling}
 \end{figure*}
 
-\begin{table*}[!t]\centering
+\begin{table*}[tbp]\centering
 \caption{Unified single-node Welch scaling on AMD EPYC~9755 CPU cores
-(\texttt{cn-x-1}, single Slurm job~22252434). Top block
-($n=99\text{--}100{,}001$): fresh signed median ($5$ labels) and
-exact Born median ($21$ draws) in seconds; bold period types mark
-higher-period companion widths ($t>2$), and $64$-thread cells are
-omitted at $n\approx100$ where runtimes are below $20\,\mathrm{ms}$
-(the single-core $n=11$ point, $0.422\,\mathrm{ms}$ signed /
-$0.127\,\mathrm{ms}$ Born, is included in Fig.~\ref{fig:welch-scaling}).
-Bottom block ($n=1{,}000{,}001$ and $10{,}000{,}001$): one observed
-signed evaluation and one observed Born draw with its actual proposal
-count in parentheses (3p or 1p). Peak memory is the maximum signed
-resident set size at the highest thread count in each row, and
-$\lfloor\log_{10}\xi_{\mathrm{lb}}\rfloor$ reports the conservative
-stabilizer-extent lower bound $\xi_{\mathrm{lb}}=1/(2^{-n}+2^{-(n-5)/2})$
-from Eq.~\eqref{eq:sep-extent}.}
+(\texttt{cn-x-1}, single Slurm job~22252434) across $1$, $16$, and
+$64$ threads (1T, 16T, 64T). Top six rows: fixed period type $t=2$
+($p=2n+1$, matching Fig.~\ref{fig:welch-scaling}); bottom three rows:
+higher-period companions ($t=6,36$, $p=tn+1$). Entries through
+$n=100{,}001$ are medians over five fresh signed labels and $21$ Born
+draws ($64$-thread cells are omitted at $n\approx100$ where runtimes
+are below $20\,\mathrm{ms}$; the single-core $n=11$ point,
+$0.422\,\mathrm{ms}$ signed and $0.127\,\mathrm{ms}$ Born, appears in
+Fig.~\ref{fig:welch-scaling}). The $n=1{,}000{,}001$ and
+$10{,}000{,}001$ rows report one observed evaluation and one observed
+Born draw ($3$ proposals at $10^6+1$; $1$ proposal at $10^7+1$; mean
+$2$). Peak memory is the maximum signed resident set size at the
+highest thread count in each row, and
+$\lfloor\log_{10}\xi_{\mathrm{lb}}\rfloor$ reports the
+stabilizer-extent lower bound
+$\xi_{\mathrm{lb}}=1/(2^{-n}+2^{-(n-5)/2})$ from
+Eq.~\eqref{eq:sep-extent}.}
 \label{tab:welch-scaling}
 \footnotesize
+\newcommand{\tri}[3]{\makebox[1.22cm][r]{#1}\hspace{11pt}\makebox[1.06cm][r]{#2}\hspace{11pt}\makebox[1.22cm][r]{#3}}
 \begin{ruledtabular}
-\begin{tabular}{rcrrrrr}
- & & \multicolumn{3}{c}{Signed evaluation / Born sampling (s)} & & \\
-\cline{3-5}
-$n$ & Type $t$ & 1 thread & 16 threads & 64 threads & Peak (GiB) & $\lfloor\log_{10}\xi_{\mathrm{lb}}\rfloor$\\ \hline
-99 & 2 & 0.0150 / 0.00149 & 0.0115 / 0.00362 & --- & 0.04 & 14\\
-101 & \textbf{6} & 0.0522 / 0.00269 & 0.0176 / 0.00588 & --- & 0.05 & 14\\
-993 & 2 & 0.282 / 0.0179 & 0.0643 / 0.0185 & 0.0665 / 0.0482 & 0.07 & 148\\
-1{,}001 & \textbf{6} & 1.10 / 0.0296 & 0.148 / 0.0119 & 0.106 / 0.0423 & 0.08 & 149\\
-9{,}995 & 2 & 6.44 / 0.229 & 0.741 / 0.0319 & 0.405 / 0.0499 & 0.39 & 1{,}503\\
-10{,}001 & \textbf{36} & 123.84 / 30.16 & 10.43 / 3.34 & 6.27 / 1.86 & 4.34 & 1{,}504\\
-100{,}001 & 2 & 88.63 / 19.12 & 8.94 / 1.99 & 7.57 / 0.886 & 2.39 & 15{,}050\\ \hline
-1{,}000{,}001 & 2 & --- & 83.12 / 38.32\,(3p) & 49.20 / 27.55\,(3p) & 19.37 & 150{,}514\\
-10{,}000{,}001 & 2 & --- & --- & 1{,}411.30 / 150.84\,(1p) & 290.86 & 1{,}505{,}149\\
+\begin{tabular}{rcrrrr}
+$n$ & $t$ & Signed evaluation (1T, 16T, 64T) & Exact Born sampling (1T, 16T, 64T) & Peak (GiB) & $\lfloor\log_{10}\xi_{\mathrm{lb}}\rfloor$\\ \hline
+99 & 2 & \tri{15.0\,ms}{11.5\,ms}{---} & \tri{1.49\,ms}{3.62\,ms}{---} & 0.04 & 14\\
+993 & 2 & \tri{282\,ms}{64.3\,ms}{66.5\,ms} & \tri{17.9\,ms}{18.5\,ms}{48.2\,ms} & 0.07 & 148\\
+9{,}995 & 2 & \tri{6.44\,s}{741\,ms}{405\,ms} & \tri{229\,ms}{31.9\,ms}{49.9\,ms} & 0.39 & 1{,}503\\
+100{,}001 & 2 & \tri{88.6\,s}{8.94\,s}{7.57\,s} & \tri{19.1\,s}{1.99\,s}{886\,ms} & 2.39 & 15{,}050\\
+1{,}000{,}001 & 2 & \tri{---}{83.1\,s}{49.2\,s} & \tri{---}{38.3\,s}{27.6\,s} & 19.37 & 150{,}514\\
+10{,}000{,}001 & 2 & \tri{---}{---}{23.5\,min} & \tri{---}{---}{2.51\,min} & 290.86 & 1{,}505{,}149\\ \hline
+101 & 6 & \tri{52.2\,ms}{17.6\,ms}{---} & \tri{2.69\,ms}{5.88\,ms}{---} & 0.05 & 14\\
+1{,}001 & 6 & \tri{1.10\,s}{148\,ms}{106\,ms} & \tri{29.6\,ms}{11.9\,ms}{42.3\,ms} & 0.08 & 149\\
+10{,}001 & 36 & \tri{2.06\,min}{10.4\,s}{6.27\,s} & \tri{30.2\,s}{3.34\,s}{1.86\,s} & 4.34 & 1{,}504\\
 \end{tabular}
 \end{ruledtabular}
 \end{table*}
@@ -1014,7 +1060,7 @@ signed evaluation. Second, comparing nearby widths with different
 period types isolates the convolution length $p=tn+1$: moving from
 $n=9{,}995$ ($t=2$) to $n=10{,}001$ ($t=36$) raises the single-core
 fresh signed median from $6.44\,\mathrm{s}$ to $123.84\,\mathrm{s}$
-(open markers in Fig.~\ref{fig:welch-scaling}). Third, multicore
+(bottom block of Table~\ref{tab:welch-scaling}). Third, multicore
 parallelism scales cleanly once the NTT workloads exceed thread
 synchronization overhead: at $n=10{,}001$ ($t=36$) $64$ cores achieve
 a $19.8\times$ signed speedup over one core, and at

@@ -74,9 +74,9 @@ The verifier checks:
   ($>1{,}600$ physical `CCZ` gates in $<0.5\;\mathrm{s}$), and negative
   controls.
 
-## V11 Welch benchmarks
+## Nearly-linear Welch benchmarks ($n = 11\text{--}10{,}000{,}001$)
 
-The Gen‑4 scaling series uses up to 64 CPU cores of a single AMD EPYC 9755 node (`cn-x-1`, job 22252434), independently cross-checked bit for bit across all 23 cells on AMD EPYC 7763 (`cn-gpu10`). The direct comparison enumerates every field element on one EPYC 7F72 core through 51 qubits. The record includes the full scaling sweep, the ten-million-qubit draw and its proposal count, node and job identifiers, binary SHA-256 hashes, and the single-core controls. [V11 measurements](benchmarks/welch_v11.json)
+The Gen‑4 scaling series uses up to 64 CPU cores of a single AMD EPYC 9755 node (`cn-x-1`, job 22252434), independently cross-checked bit for bit across all 23 cells on AMD EPYC 7763 (`cn-gpu10`). The direct comparison enumerates every field element on one EPYC 7F72 core through 51 qubits. The record includes the full scaling sweep, the ten-million-qubit draw and its proposal count, node and job identifiers, binary SHA-256 hashes, and the single-core controls: [`benchmarks/welch_v11.json`](benchmarks/welch_v11.json).
 
 ## Extended Welch polynomial-regime benchmark ($n = 5\text{--}61$)
 
@@ -128,7 +128,7 @@ latexmk -pdf -interaction=nonstopmode -halt-on-error folded_carries.tex
 - `lean/` — zero-dependency Lean 4.32 formalization (`CharacterSumProofs`,
   `2,753` checked imported declarations across `39` modules).
 - `paper/` — REVTeX 4.2 manuscript (`folded_carries.tex`), BibTeX database
-  (`refs.bib`), vector figures (`figures/`), archived v1–v11 draft snapshots
+  (`refs.bib`), vector figures (`figures/`), archived v1–v12 draft snapshots
   (`drafts/`), PRX Quantum popular summary (`popular_summary.txt`), and
   compiled PDF (`folded_carries.pdf`).
 - `CITATION.cff` — software and article citation metadata.

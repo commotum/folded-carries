@@ -1,4 +1,4 @@
-% Figure 3: Spacious two-panel Welch scaling on cn-x-1 (AMD EPYC 9755, job 22252434, n = 11..10,000,001).
+% Figure 3: Spacious two-panel fixed-period (t = 2) Welch scaling on cn-x-1 (AMD EPYC 9755, job 22252434, n = 11..10,000,001).
 {\centering\ref{welchscalinglegend}\par\vspace{5pt}}
 \begin{tikzpicture}
   \pgfplotsset{
@@ -15,85 +15,66 @@
     title style={font=\small\bfseries,yshift=-2pt}
   }
 
-  % Panel (a): Exact signed amplitude evaluation
+  % Panel (a): Exact signed amplitude evaluation (t = 2)
   \begin{loglogaxis}[
     name=leftplot,
     width=0.49\textwidth,
     xlabel={Qubits $n$},
     ylabel={Wall-clock time (s)},
-    title={(a) Exact signed amplitude evaluation},
+    title={(a) Exact signed amplitude evaluation ($t=2$)},
     legend to name=welchscalinglegend,
-    legend columns=4,
+    legend columns=3,
     legend style={
       font=\scriptsize,
       fill=white,
       draw=black!25,
       inner sep=3pt,
-      column sep=8pt,
-      /tikz/every even column/.append style={column sep=8pt}
+      column sep=12pt,
+      /tikz/every even column/.append style={column sep=12pt}
     }
   ]
     \addplot[black!35,thick,densely dashed,mark=none,forget plot,domain=100:1.5e7,samples=2]
       {1.2e-6*x}
       node[pos=0.55,sloped,below=1.5pt,font=\scriptsize,text=black!60] {$\propto n$};
 
-    \addplot[apsnavy,very thick,mark=*,mark size=1.7pt]
+    \addplot[apsnavy,very thick,mark=*,mark size=1.8pt]
       table[x=n,y=signed_s] {figures/welch_v11_t2_1t.dat};
-    \addlegendentry{1 thread ($t=2$)}
-    \addplot[apsnavy,thick,mark=*,only marks,mark size=2.1pt,mark options={fill=white},forget plot]
-      table[x=n,y=signed_s] {figures/welch_v11_hi_1t.dat};
+    \addlegendentry{1 thread}
 
-    \addplot[apsteal,very thick,mark=triangle*,mark size=2.0pt]
+    \addplot[apsteal,very thick,mark=triangle*,mark size=2.1pt]
       table[x=n,y=signed_s] {figures/welch_v11_t2_16t.dat};
-    \addlegendentry{16 threads ($t=2$)}
-    \addplot[apsteal,thick,mark=triangle*,only marks,mark size=2.3pt,mark options={fill=white},forget plot]
-      table[x=n,y=signed_s] {figures/welch_v11_hi_16t.dat};
+    \addlegendentry{16 threads}
 
-    \addplot[apscrimson,very thick,mark=square*,mark size=1.6pt]
+    \addplot[apscrimson,very thick,mark=square*,mark size=1.7pt]
       table[x=n,y=signed_s] {figures/welch_v11_t2_64t.dat};
-    \addlegendentry{64 threads ($t=2$)}
-    \addplot[apscrimson,thick,mark=square*,only marks,mark size=1.9pt,mark options={fill=white},forget plot]
-      table[x=n,y=signed_s] {figures/welch_v11_hi_64t.dat};
+    \addlegendentry{64 threads}
 
-    \addlegendimage{only marks,mark=*,mark size=1.9pt,draw=black!75,fill=white}
-    \addlegendentry{Higher period ($t=6,36$)}
-
-    \node[anchor=south,font=\scriptsize,text=apsnavy,inner sep=1.5pt]
-      at (axis cs:10001,200) {$t=36$};
     \node[anchor=east,font=\scriptsize,text=apscrimson,inner sep=2pt]
       at (axis cs:6.0e6,1550) {$23.5\text{ min}$};
     \node[anchor=north west,font=\scriptsize,text=apscrimson,inner sep=1.5pt]
       at (axis cs:1.1e6,36) {$49.2\text{ s}$};
   \end{loglogaxis}
 
-  % Panel (b): Exact Born sampling
+  % Panel (b): Exact Born sampling (t = 2)
   \begin{loglogaxis}[
     at={(leftplot.outer north east)}, anchor=outer north west, xshift=0.45cm,
     width=0.47\textwidth,
     xlabel={Qubits $n$},
-    title={(b) Exact Born sampling}
+    title={(b) Exact Born sampling ($t=2$)}
   ]
     \addplot[black!35,thick,densely dashed,mark=none,forget plot,domain=400:1.5e7,samples=2]
       {2.2e-7*x}
       node[pos=0.52,sloped,below=1.5pt,font=\scriptsize,text=black!60] {$\propto n$};
 
-    \addplot[apsnavy,very thick,mark=*,mark size=1.7pt]
+    \addplot[apsnavy,very thick,mark=*,mark size=1.8pt]
       table[x=n,y=born_s] {figures/welch_v11_t2_1t.dat};
-    \addplot[apsnavy,thick,mark=*,only marks,mark size=2.1pt,mark options={fill=white}]
-      table[x=n,y=born_s] {figures/welch_v11_hi_1t.dat};
 
-    \addplot[apsteal,very thick,mark=triangle*,mark size=2.0pt]
+    \addplot[apsteal,very thick,mark=triangle*,mark size=2.1pt]
       table[x=n,y=born_s] {figures/welch_v11_t2_16t.dat};
-    \addplot[apsteal,thick,mark=triangle*,only marks,mark size=2.3pt,mark options={fill=white}]
-      table[x=n,y=born_s] {figures/welch_v11_hi_16t.dat};
 
-    \addplot[apscrimson,very thick,mark=square*,mark size=1.6pt]
+    \addplot[apscrimson,very thick,mark=square*,mark size=1.7pt]
       table[x=n,y=born_s] {figures/welch_v11_t2_64t.dat};
-    \addplot[apscrimson,thick,mark=square*,only marks,mark size=1.9pt,mark options={fill=white}]
-      table[x=n,y=born_s] {figures/welch_v11_hi_64t.dat};
 
-    \node[anchor=south,font=\scriptsize,text=apsnavy,inner sep=1.5pt]
-      at (axis cs:10001,50) {$t=36$};
     \node[anchor=south,font=\scriptsize,text=apscrimson,align=center,inner sep=1.5pt]
       at (axis cs:8.0e6,250) {$2.5\text{ min}$\\[-1.5pt](1 prop.)};
     \node[anchor=north west,font=\scriptsize,text=apscrimson,align=left,inner sep=1.5pt]
