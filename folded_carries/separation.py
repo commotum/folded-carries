@@ -1,6 +1,6 @@
 """Resource lower-bound certificates and exact finite-size separation checks.
 
-Pure Python standard-library implementation covering Proposition 2 and Theorem 3:
+Pure Python standard-library implementation covering Theorems 1 and 2:
   1. Stabilizer fidelity ceiling F_stab and stabilizer extent xi >= 1 / F_stab:
      - Exact F_stab = 2^{-n}, xi = 2^n on single-center / Laurent (rn >= 2;
        3-qubit CCZ exception F_stab = 9/16, xi = 16/9 for Clifford center phase).
@@ -181,15 +181,25 @@ def unary_stabilizer_extent_bound(n, min_polar_rank):
     """Certified stabilizer fidelity ceiling and extent lower bound from polar rank r.
 
     From the Lean-verified correlation bound:
-      F_stab <= 2^{-n} + 2^{-r/2}  =>  xi >= 1 / (2^{-n} + 2^{-r/2}).
+      F_stab <= 2^{-n} + (1 - 2^{-n}) * 2^{-r/2}  =>  xi >= 1 / F_stab.
     For Kasami and Welch on odd n, r >= n - 5 unconditionally.
     """
-    f_upper = 2.0 ** (-n) + 2.0 ** (-min_polar_rank / 2.0)
+    if type(n) is not int or n < 1:
+        raise ValueError("width n must be a positive integer")
+    if type(min_polar_rank) is not int or min_polar_rank < 0:
+        raise ValueError("min_polar_rank must be a nonnegative integer")
+    inv_dim = Fraction(1, 1 << n)
+    eta_q = Fraction(1, 1 << min_polar_rank)
+    sqrt_eta_upper = _sqrt_fraction_upper(eta_q)
+    f_upper_exact = inv_dim + (1 - inv_dim) * sqrt_eta_upper
+    extent_lower_exact = Fraction(1) / f_upper_exact
     return {
         "n": n,
         "min_polar_rank": min_polar_rank,
-        "fidelity_upper": f_upper,
-        "extent_lower": 1.0 / f_upper,
+        "fidelity_upper": _safe_float_upper(f_upper_exact),
+        "fidelity_upper_exact": f_upper_exact,
+        "extent_lower": _safe_float_lower(extent_lower_exact),
+        "extent_lower_exact": extent_lower_exact,
     }
 
 
@@ -308,9 +318,12 @@ def marginal_l1_upper_bound(k, eta):
     eta_q = eta if isinstance(eta, Fraction) else Fraction(eta)
     if not Fraction(0) <= eta_q <= Fraction(1):
         raise ValueError("eta must lie in [0, 1]")
+    trivial_q = Fraction(2 * ((1 << k) - 1), 1 << k)
     sq_bound = ((1 << (2 * k)) - 1) * eta_q
-    trivial = 2.0 * (1.0 - ldexp(1.0, -k))
-    return min(trivial, _sqrt_fraction(sq_bound))
+    if sq_bound >= trivial_q * trivial_q:
+        return _safe_float_upper(trivial_q)
+    bound_q = min(trivial_q, _sqrt_fraction_upper(sq_bound))
+    return _safe_float_upper(bound_q)
 
 
 def welch_kasami_triple_separation(n, delta=Fraction(1, 2)):
